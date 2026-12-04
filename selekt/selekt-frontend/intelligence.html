@@ -4,8 +4,15 @@
 <style>body{font:16px system-ui,sans-serif;margin:2rem;color:#20242a;background:#fafafa}main{max-width:1000px;margin:auto}table{border-collapse:collapse;width:100%;background:white}th,td{padding:.65rem;border-bottom:1px solid #ddd;text-align:left;overflow-wrap:anywhere}button{padding:.5rem 1rem}#status{margin:1rem 0}.scroll{overflow-x:auto}</style>
 <main><h1>Shopee Intelligence</h1><p>台灣市場｜經本機操作員審查的價格觀測（24 小時內）。非即時交易行情，尚無選品排名或利潤推薦。</p>
 <button id="refresh">重新整理</button><p id="status" role="status">讀取中…</p>
-<div class="scroll"><table><thead><tr><th>商品</th><th>價格 (TWD)</th><th>30 天銷量</th><th>觀測時間 (UTC)</th><th>證據 / 來源</th></tr></thead><tbody id="rows"></tbody></table></div>
-<p>舊版分析與自動採集暫停；無可信資料時不會顯示示範數值。</p><hr><h2>利潤與定價試算</h2><p>每筆已完成訂單的預估值；請自行核對費用、稅務與匯率。沒有預設行情。</p>
+<div class="scroll"><table><thead><tr><th>商品 / ID</th><th>價格 (TWD)</th><th>30 天銷量</th><th>觀測時間 (UTC)</th><th>證據 / 來源</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p>舊版分析與自動採集暫停；無可信資料時不會顯示示範數值。</p><hr><h2>價格追蹤與樣本分布</h2><p>僅分析已匯入樣本，非蝦皮全站行情。漲跌以同商品最近兩筆有效觀測比較，不推測缺失資料。</p>
+<label>歷史範圍 <select id="history-days"><option value="7">7 天</option><option value="30" selected>30 天</option><option value="90">90 天</option></select></label>
+<button id="market-refresh">更新分析</button><p id="market-status" role="status"></p>
+<div class="scroll"><table><thead><tr><th>價格區間 TWD</th><th>樣本數</th></tr></thead><tbody id="market-bins"></tbody></table></div>
+<h3>近期觀測漲跌</h3><div class="scroll"><table><thead><tr><th>商品</th><th>前次價格</th><th>最新價格</th><th>漲跌 %</th><th>最新觀測 UTC</th></tr></thead><tbody id="market-changes"></tbody></table></div>
+<h3>單一商品歷史</h3><form id="history-form"><label>商品 ID <input id="history-id" required maxlength="200"></label> <button>查詢</button></form><p id="history-status" role="status"></p>
+<div class="scroll"><table><thead><tr><th>觀測時間 UTC</th><th>價格 TWD</th><th>30 天銷量</th><th>證據</th></tr></thead><tbody id="history-rows"></tbody></table></div>
+<hr><h2>利潤與定價試算</h2><p>每筆已完成訂單的預估值；請自行核對費用、稅務與匯率。沒有預設行情。</p>
 <form id="quote-form"><div id="quote-fields" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px"></div>
 <p><label>成本與費率依據 <input name="cost_reference" required maxlength="500" placeholder="報價單、費率表或估算依據"></label></p>
 <p><label>資料確認時間（本地） <input name="cost_as_of" type="datetime-local" required></label></p>
@@ -23,7 +30,7 @@ async function load() {
     statusEl.textContent = result.total ? '有效觀測：' + result.total + '；顯示：' + result.data.length : '目前沒有符合規則的價格資料';
     for (const item of result.data) {
       const tr = document.createElement('tr');
-      for (const value of [item.name, item.price, item.monthly_sales ?? '未知', item.observed_at, item.evidence_id + ' / ' + item.source_url]) {
+      for (const value of [item.name + ' / ' + item.product_id, item.price, item.monthly_sales ?? '未知', item.observed_at, item.evidence_id + ' / ' + item.source_url]) {
         const td = document.createElement('td'); td.textContent = String(value); tr.append(td);
       }
       rowsEl.append(tr);
@@ -32,6 +39,39 @@ async function load() {
 }
 document.getElementById('refresh').addEventListener('click', load);
 load();
+function appendCells(target,values){
+  const tr=document.createElement('tr');
+  for(const value of values){const td=document.createElement('td');td.textContent=String(value);tr.append(td);}
+  target.append(tr);
+}
+const daysEl=document.getElementById('history-days');
+async function loadMarket(){
+  const status=document.getElementById('market-status'),bins=document.getElementById('market-bins'),changes=document.getElementById('market-changes');
+  bins.replaceChildren();changes.replaceChildren();status.textContent='讀取中…';
+  try{
+    const r=await fetch('/api/v1/intelligence/market?days='+daysEl.value,{cache:'no-store'});
+    if(!r.ok)throw Error('HTTP '+r.status);
+    const d=await r.json();
+    status.textContent=d.sample_count?'近 24 小時商品樣本 '+d.sample_count+'；可比較 '+d.comparable_count+'；漲 '+d.up_count+'／跌 '+d.down_count+'／不變 '+d.unchanged_count:'無符合規則的近期樣本';
+    for(const b of d.distribution)appendCells(bins,[b.label,b.count]);
+    for(const c of d.changes)appendCells(changes,[c.name,c.previous_price,c.price,c.change_pct,c.observed_at]);
+  }catch(err){status.textContent='分析無法取得：'+err.message;}
+}
+document.getElementById('market-refresh').addEventListener('click',loadMarket);
+daysEl.addEventListener('change',()=>{document.getElementById('history-rows').replaceChildren();document.getElementById('history-status').textContent='請重新查詢';loadMarket();});
+document.getElementById('history-form').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const status=document.getElementById('history-status'),rows=document.getElementById('history-rows');
+  rows.replaceChildren();status.textContent='讀取中…';
+  try{
+    const r=await fetch('/api/v1/intelligence/history?days='+daysEl.value+'&product_id='+encodeURIComponent(document.getElementById('history-id').value.trim()),{cache:'no-store'});
+    if(!r.ok)throw Error('HTTP '+r.status);
+    const d=await r.json();
+    status.textContent=d.total?'有效歷史觀測 '+d.total+'；顯示 '+d.data.length:'無有效歷史資料';
+    for(const item of d.data)appendCells(rows,[item.observed_at,item.price,item.monthly_sales??'未知',item.evidence_id+' / '+item.source_url]);
+  }catch(err){status.textContent='查詢失敗：'+err.message;}
+});
+loadMarket();
 const inputs = [
   ['sale_price','計畫售價 TWD'],['purchase_price_cny','每件進貨 CNY'],['fx_twd_per_cny','匯率 TWD / CNY'],
   ['inbound_shipping','每件進貨運費 TWD'],['outbound_shipping','賣家負擔出貨運費 TWD'],['packaging','包材 TWD'],

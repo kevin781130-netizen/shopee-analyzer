@@ -73,6 +73,21 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/v1/intelligence/quote", json=body).status_code, 422)
         self.assertEqual(self.client.post("/api/v1/profit/calculate", json=body).status_code, 503)
 
+    def test_market_history_endpoints(self):
+        self.assertEqual(self.client.get("/api/v1/intelligence/market").json()["status"], "unavailable")
+        self.assertEqual(self.client.get("/api/v1/intelligence/history", params={"product_id":"fixture"}).json()["total"], 0)
+        self.assertEqual(self.client.get("/api/v1/intelligence/history", params={"product_id":"fixture","days":91}).status_code, 422)
+        now = datetime.now(timezone.utc)
+        conn = sqlite3.connect(self.db)
+        self.addCleanup(conn.close)
+        import_manual(conn, [dict(product_id="fixture", name="reviewed", price="200",
+                            source_url="https://example.invalid/x", evidence_id="fixture",
+                            observed_at=now.isoformat(), sales_period="unknown", sales=None)],
+                      now=now, attested=True)
+        self.assertEqual(self.client.get("/api/v1/intelligence/market").json()["sample_count"], 1)
+        self.assertEqual(self.client.get("/api/v1/intelligence/history", params={"product_id":"fixture"}).json()["total"], 1)
+        self.assertEqual(self.client.get("/api/v1/trend/series").status_code, 503)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -42,7 +42,8 @@ def _positive_price(value):
         return False
     try:
         price = Decimal(value)
-        return price.is_finite() and price > 0
+        return (price.is_finite() and 0 < price <= Decimal('9999999999.999999')
+                and price.as_tuple().exponent >= -6)
     except (InvalidOperation, ValueError):
         return False
 

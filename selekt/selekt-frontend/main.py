@@ -886,6 +886,25 @@ def intelligence_quote(body: dict):
         raise HTTPException(422, str(exc)) from exc
 
 
+from intelligence.price_history import product_history, market_summary
+
+
+@app.get("/api/v1/intelligence/history")
+def intelligence_history(product_id: str = Query(..., min_length=1, max_length=200),
+                         days: int = Query(30, ge=1, le=90),
+                         limit: int = Query(200, ge=1, le=500)):
+    with get_conn() as conn:
+        return product_history(conn, product_id=product_id, now=datetime.now(timezone.utc),
+                               days=days, limit=limit)
+
+
+@app.get("/api/v1/intelligence/market")
+def intelligence_market(days: int = Query(30, ge=1, le=90),
+                        limit: int = Query(100, ge=1, le=200)):
+    with get_conn() as conn:
+        return market_summary(conn, now=datetime.now(timezone.utc), days=days, limit=limit)
+
+
 @app.api_route("/api/v1/{legacy_path:path}",
                methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
                include_in_schema=False)

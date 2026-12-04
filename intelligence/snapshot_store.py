@@ -1,6 +1,6 @@
 """Append-only trusted snapshot boundary; no public HTTP write endpoint."""
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from .data_gate import assess_snapshot
@@ -53,11 +53,42 @@ def record_verified_snapshot(conn, record, *, now):
     return payload
 
 
-def latest_prices(conn, *, now, limit=100):
-    """Only the latest observation for each item is eligible; never fall back."""
-    if type(limit) is not int or not 1 <= limit <= 200:
-        raise ValueError("invalid_limit")
-    rows = conn.execute("""
+def decode_snapshot(product_id, observed_at, payload, *, now, max_age=timedelta(hours=24)):
+    """Single trust check for current and historical readers."""
+    try:
+        item = json.loads(payload)
+        if not isinstance(item, dict) or item["product_id"] != product_id or item["observed_at"] != observed_at:
+            return None
+        observed = datetime.fromisoformat(observed_at)
+        if observed.utcoffset() is None or observed.astimezone(timezone.utc).isoformat(timespec="microseconds") != observed_at:
+            return None
+        result = assess_snapshot(dict(item, observed_at=observed), now=now, max_age=max_age)
+        if not result.price_eligible or not isinstance(item["name"], str) or not item["name"].strip():
+            return None
+        period, sales = item["sales_period"], item["sales"]
+        if period not in ("30d", "lifetime", "unknown"):
+            return None
+        if period == "unknown":
+            if sales is not None:
+                return None
+        elif type(sales) is not int or not 0 <= sales <= 2**63 - 1:
+            return None
+        return {
+            "product_id": product_id, "name": item["name"], "price": str(Decimal(item["price"])),
+            "currency": item["currency"], "market": item["market"],
+            "source_kind": item["source_kind"], "source_url": item["source_url"],
+            "evidence_id": item["evidence_id"], "observed_at": observed_at,
+            "sales_period": period, "sales": sales,
+            "monthly_sales": sales if result.demand_eligible else None,
+            "demand_eligible": result.demand_eligible,
+            "recommendation_status": "unavailable",
+        }
+    except (ValueError, TypeError, KeyError, AttributeError, ArithmeticError):
+        return None
+
+
+def iter_latest(conn):
+    return conn.execute("""
         SELECT s.product_id, s.observed_at, s.payload
         FROM intelligence_snapshots s
         WHERE NOT EXISTS (
@@ -66,31 +97,20 @@ def latest_prices(conn, *, now, limit=100):
         )
         ORDER BY s.observed_at DESC, s.product_id
     """)
+
+
+def latest_prices(conn, *, now, limit=100):
+    """Only the latest observation for each item is eligible; never fall back."""
+    if type(limit) is not int or not 1 <= limit <= 200:
+        raise ValueError("invalid_limit")
     data, excluded, total = [], 0, 0
-    for product_id, observed_at, payload in rows:
-        try:
-            item = json.loads(payload)
-            if item["product_id"] != product_id or item["observed_at"] != observed_at:
-                raise ValueError("snapshot_identity_mismatch")
-            record = dict(item, observed_at=datetime.fromisoformat(observed_at))
-            result = assess_snapshot(record, now=now)
-            if not result.price_eligible:
-                excluded += 1
-                continue
-        except (ValueError, TypeError, KeyError, AttributeError):
+    for product_id, observed_at, payload in iter_latest(conn):
+        item = decode_snapshot(product_id, observed_at, payload, now=now)
+        if item is None:
             excluded += 1
             continue
         total += 1
         if len(data) < limit:
-            data.append({
-                "product_id": product_id, "name": item["name"], "price": item["price"],
-                "currency": item["currency"], "market": item["market"],
-                "source_kind": item["source_kind"], "source_url": item["source_url"],
-                "evidence_id": item["evidence_id"], "observed_at": observed_at,
-                "sales_period": item["sales_period"], "sales": item["sales"],
-                "monthly_sales": item["sales"] if result.demand_eligible else None,
-                "demand_eligible": result.demand_eligible,
-                "recommendation_status": "unavailable",
-            })
+            data.append(item)
     return {"status": "available" if total else "unavailable",
             "total": total, "excluded": excluded, "data": data}
