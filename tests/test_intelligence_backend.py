@@ -88,6 +88,15 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/v1/intelligence/history", params={"product_id":"fixture"}).json()["total"], 1)
         self.assertEqual(self.client.get("/api/v1/trend/series").status_code, 503)
 
+    def test_rank_and_ai_endpoints(self):
+        r = self.client.get("/api/v1/intelligence/rank", params={"cohort":"test"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["total"], 0)
+        with patch.dict(os.environ, {"SHOPEE_LMSTUDIO_MODEL":""}):
+            r = self.client.post("/api/v1/intelligence/explain", params={"cohort":"test"})
+        self.assertEqual(r.json()["reason"], "model_not_configured")
+        self.assertEqual(self.client.post("/api/v1/intelligence/profiles", json={}).status_code, 503)
+
 
 if __name__ == "__main__":
     unittest.main()

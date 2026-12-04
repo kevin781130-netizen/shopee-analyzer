@@ -1,0 +1,12 @@
+# Knife 07 — evidence-bound research ranking and optional LM Studio
+
+No additional service or database. New table intelligence_profiles in existing SQLite, local reviewed CLI only; the latest profile replaces the previous profile for the same product. No public profile write API. Each profile is tied to exact latest snapshot timestamp and evidence ID. Recheck freshness (24h), same price, valid 30-day sales >0, reviewed competition and cost timestamps, target margin and positive estimated profit at read time. A newer observation invalidates the previous profile until re-reviewed.
+
+Run from root: python -m intelligence.import_profiles --db selekt/selekt-frontend/selekt.db --input reviewed-profiles.json --attest-reviewed
+Input JSON array of exact fields: product_id, cohort, comparable_count (integer, same comparable sample protocol, excluding own candidate), competition_reference, competition_as_of (ISO offset), snapshot_evidence_id, snapshot_observed_at (ISO offset), quote (all Knife 05 fields). Operator attests accuracy and rights; not independent verification. Use same keyword, variant scope, price conditions and observation protocol within each cohort. Snapshot observation price must match quote.sale_price; no inferred fees. Use current evidence only; profiles are not a full-market measure.
+
+Fixed heuristic: demand 40 points × min(30d sales,500)/500; margin 40 points × min(estimated margin %,40)/40; competition 20 points × (100−min(comparable count,100))/100. Policy anchors are provisional design decisions, not market-calibrated. Sort score descending, then estimated net profit descending, then ID. No cross-cohort ranking, no purchase automation, no guarantee. GET /api/v1/intelligence/rank?cohort=...&limit=20.
+
+Optional LM Studio: start its local server 127.0.0.1:1234 and set SHOPEE_LMSTUDIO_MODEL to exact loaded model identifier; optional SHOPEE_LMSTUDIO_TOKEN. POST /api/v1/intelligence/explain?cohort=... sends only top ten numeric metrics to loopback OpenAI-compatible chat completions. No external fallback, tools, model-based scoring, writes or purchase actions. Output is unverified commentary. Not configured/unavailable returns explicit status. Default disabled. Source: https://lmstudio.ai/docs/developer/openai-compat
+
+Remaining: approved live data adapter, easier import UX, cross-platform launch, actual LM Studio and browser verification. CI tests use mocked model responses, no live inference.

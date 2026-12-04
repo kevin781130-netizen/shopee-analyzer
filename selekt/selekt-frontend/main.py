@@ -62,6 +62,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from datetime import datetime, timezone
 from intelligence.snapshot_store import init_snapshot_table, latest_prices
+from intelligence.selection import init_profiles, rank_products
 
 from contextlib import contextmanager
 
@@ -126,6 +127,7 @@ def init_db():
         """)
         _migrate_products(c)
         init_snapshot_table(c)
+        init_profiles(c)
 
 
 def _migrate_products(c):
@@ -903,6 +905,27 @@ def intelligence_market(days: int = Query(30, ge=1, le=90),
                         limit: int = Query(100, ge=1, le=200)):
     with get_conn() as conn:
         return market_summary(conn, now=datetime.now(timezone.utc), days=days, limit=limit)
+
+
+from intelligence.local_ai import explain_rank
+
+
+@app.get("/api/v1/intelligence/rank")
+def intelligence_rank(cohort: str = Query(..., min_length=1, max_length=100),
+                      limit: int = Query(20, ge=1, le=100)):
+    if not cohort.strip():
+        raise HTTPException(422, "cohort required")
+    with get_conn() as conn:
+        return rank_products(conn, cohort=cohort.strip(), now=datetime.now(timezone.utc), limit=limit)
+
+
+@app.post("/api/v1/intelligence/explain")
+def intelligence_explain(cohort: str = Query(..., min_length=1, max_length=100)):
+    if not cohort.strip():
+        raise HTTPException(422, "cohort required")
+    with get_conn() as conn:
+        ranked = rank_products(conn, cohort=cohort.strip(), now=datetime.now(timezone.utc), limit=10)
+    return explain_rank(ranked)
 
 
 @app.api_route("/api/v1/{legacy_path:path}",

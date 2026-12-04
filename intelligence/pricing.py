@@ -87,6 +87,7 @@ def calculate_quote(body, *, now):
             "target_margin_pct": format(v["target_margin_pct"], "f"),
             "combined_fee_pct": format(rate * HUNDRED, "f"),
             "inputs": {key: format(value, "f") for key, value in v.items()},
+            "meets_target_margin": profit >= v["sale_price"] * target,
             "recommendation_status": "unavailable",
             "assumptions": [
                 "One unit per completed order; all non-purchase costs expressed in TWD.",

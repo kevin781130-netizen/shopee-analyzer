@@ -12,6 +12,11 @@
 <h3>近期觀測漲跌</h3><div class="scroll"><table><thead><tr><th>商品</th><th>前次價格</th><th>最新價格</th><th>漲跌 %</th><th>最新觀測 UTC</th></tr></thead><tbody id="market-changes"></tbody></table></div>
 <h3>單一商品歷史</h3><form id="history-form"><label>商品 ID <input id="history-id" required maxlength="200"></label> <button>查詢</button></form><p id="history-status" role="status"></p>
 <div class="scroll"><table><thead><tr><th>觀測時間 UTC</th><th>價格 TWD</th><th>30 天銷量</th><th>證據</th></tr></thead><tbody id="history-rows"></tbody></table></div>
+<hr><h2>選品優先研究清單</h2><p>只比較相同分群、24 小時內有審查價格、30 天銷量、成本及競爭證據的商品。分數為規則式研究排序，不是進貨保證。</p>
+<form id="rank-form"><label>已匯入的分群名稱 <input id="rank-cohort" required maxlength="100"></label> <button>查詢 TOP 20</button></form>
+<button id="explain-rank" type="button">本地 AI 解讀</button><p id="rank-status" role="status"></p>
+<div class="scroll"><table><thead><tr><th>排名</th><th>商品</th><th>分數</th><th>30 天銷量</th><th>樣本競品數</th><th>估算淨利率 %</th><th>目標售價 TWD</th></tr></thead><tbody id="rank-rows"></tbody></table></div>
+<p id="ai-status" role="status"></p><pre id="ai-output" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
 <hr><h2>利潤與定價試算</h2><p>每筆已完成訂單的預估值；請自行核對費用、稅務與匯率。沒有預設行情。</p>
 <form id="quote-form"><div id="quote-fields" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px"></div>
 <p><label>成本與費率依據 <input name="cost_reference" required maxlength="500" placeholder="報價單、費率表或估算依據"></label></p>
@@ -72,6 +77,30 @@ document.getElementById('history-form').addEventListener('submit',async e=>{
   }catch(err){status.textContent='查詢失敗：'+err.message;}
 });
 loadMarket();
+const rankCohort=document.getElementById('rank-cohort'),rankRows=document.getElementById('rank-rows'),rankStatus=document.getElementById('rank-status');
+document.getElementById('rank-form').addEventListener('submit',async e=>{
+  e.preventDefault();rankRows.replaceChildren();rankStatus.textContent='讀取中…';
+  document.getElementById('ai-output').textContent='';
+  try{
+    const r=await fetch('/api/v1/intelligence/rank?cohort='+encodeURIComponent(rankCohort.value.trim()),{cache:'no-store'});
+    if(!r.ok)throw Error('HTTP '+r.status);
+    const d=await r.json();
+    rankStatus.textContent=d.total?'合格 '+d.total+'；排除 '+d.excluded:'無足夠證據的候選商品；排除 '+d.excluded;
+    for(const x of d.data)appendCells(rankRows,[x.rank,x.name,x.score,x.monthly_sales,x.comparable_count,x.margin_pct,x.target_price]);
+  }catch(err){rankStatus.textContent='查詢失敗：'+err.message;}
+});
+document.getElementById('explain-rank').addEventListener('click',async()=>{
+  const s=document.getElementById('ai-status'),o=document.getElementById('ai-output'),b=document.getElementById('explain-rank');
+  o.textContent='';if(!rankCohort.value.trim()){s.textContent='請輸入分群';return;}
+  b.disabled=true;s.textContent='本地 AI 解讀中…';
+  try{
+    const r=await fetch('/api/v1/intelligence/explain?cohort='+encodeURIComponent(rankCohort.value.trim()),{method:'POST'});
+    if(!r.ok)throw Error('HTTP '+r.status);
+    const d=await r.json();
+    s.textContent=d.status==='available'?'AI 文字解讀（未驗證，不影響排名）':'AI 不可用：'+d.reason;
+    o.textContent=d.text??'';
+  }catch(err){s.textContent='AI 無法取得：'+err.message;}finally{b.disabled=false;}
+});
 const inputs = [
   ['sale_price','計畫售價 TWD'],['purchase_price_cny','每件進貨 CNY'],['fx_twd_per_cny','匯率 TWD / CNY'],
   ['inbound_shipping','每件進貨運費 TWD'],['outbound_shipping','賣家負擔出貨運費 TWD'],['packaging','包材 TWD'],
