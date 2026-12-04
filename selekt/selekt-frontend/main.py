@@ -875,6 +875,17 @@ def intelligence_snapshots(limit: int = Query(100, ge=1, le=200)):
         return latest_prices(conn, now=datetime.now(timezone.utc), limit=limit)
 
 
+from intelligence.pricing import calculate_quote
+
+
+@app.post("/api/v1/intelligence/quote")
+def intelligence_quote(body: dict):
+    try:
+        return calculate_quote(body, now=datetime.now(timezone.utc))
+    except (ValueError, ArithmeticError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 @app.api_route("/api/v1/{legacy_path:path}",
                methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
                include_in_schema=False)

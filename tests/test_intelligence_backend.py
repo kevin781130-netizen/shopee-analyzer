@@ -59,6 +59,20 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(result["data"][0]["price"], "200")
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM products").fetchone()[0], 1)
 
+    def test_quote_endpoint(self):
+        from intelligence.pricing import NUMERIC_FIELDS
+        body = dict.fromkeys(NUMERIC_FIELDS, "0")
+        body.update(sale_price="100", fx_twd_per_cny="4.5", purchase_price_cny="10",
+                    platform_fee_pct="10", target_margin_pct="20",
+                    cost_reference="fixture", cost_as_of=datetime.now(timezone.utc).isoformat())
+        result = self.client.post("/api/v1/intelligence/quote", json=body)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["net_profit"], "45.00")
+        self.assertEqual(result.json()["target_price"], "65")
+        del body["ad_cost"]
+        self.assertEqual(self.client.post("/api/v1/intelligence/quote", json=body).status_code, 422)
+        self.assertEqual(self.client.post("/api/v1/profit/calculate", json=body).status_code, 503)
+
 
 if __name__ == "__main__":
     unittest.main()

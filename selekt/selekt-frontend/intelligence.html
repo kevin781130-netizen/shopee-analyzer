@@ -5,7 +5,11 @@
 <main><h1>Shopee Intelligence</h1><p>台灣市場｜經本機操作員審查的價格觀測（24 小時內）。非即時交易行情，尚無選品排名或利潤推薦。</p>
 <button id="refresh">重新整理</button><p id="status" role="status">讀取中…</p>
 <div class="scroll"><table><thead><tr><th>商品</th><th>價格 (TWD)</th><th>30 天銷量</th><th>觀測時間 (UTC)</th><th>證據 / 來源</th></tr></thead><tbody id="rows"></tbody></table></div>
-<p>舊版分析與自動採集暫停；無可信資料時不會顯示示範數值。</p></main>
+<p>舊版分析與自動採集暫停；無可信資料時不會顯示示範數值。</p><hr><h2>利潤與定價試算</h2><p>每筆已完成訂單的預估值；請自行核對費用、稅務與匯率。沒有預設行情。</p>
+<form id="quote-form"><div id="quote-fields" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px"></div>
+<p><label>成本與費率依據 <input name="cost_reference" required maxlength="500" placeholder="報價單、費率表或估算依據"></label></p>
+<p><label>資料確認時間（本地） <input name="cost_as_of" type="datetime-local" required></label></p>
+<button type="submit">計算利潤與建議售價</button></form><p id="quote-status" role="status"></p><dl id="quote-result"></dl></main>
 <script>
 const statusEl = document.getElementById('status');
 const rowsEl = document.getElementById('rows');
@@ -28,4 +32,31 @@ async function load() {
 }
 document.getElementById('refresh').addEventListener('click', load);
 load();
+const inputs = [
+  ['sale_price','計畫售價 TWD'],['purchase_price_cny','每件進貨 CNY'],['fx_twd_per_cny','匯率 TWD / CNY'],
+  ['inbound_shipping','每件進貨運費 TWD'],['outbound_shipping','賣家負擔出貨運費 TWD'],['packaging','包材 TWD'],
+  ['fixed_order_fee','每單固定費用 TWD'],['ad_cost','每單廣告成本 TWD'],['return_reserve','每單退貨損耗預留 TWD'],
+  ['other_cost','其他每單成本 TWD'],['platform_fee_pct','平台抽成 %'],['payment_fee_pct','金流費 %'],
+  ['tax_pct','按售價計的稅費 %'],['target_margin_pct','目標淨利率 %']
+];
+const quoteFields=document.getElementById('quote-fields');
+for(const [key,label] of inputs){
+  const l=document.createElement('label');l.textContent=label+' ';
+  const input=document.createElement('input');input.name=key;input.required=true;
+  input.type='text';input.inputMode='decimal';input.placeholder='必填（無費用請填 0）';l.append(input);quoteFields.append(l);
+}
+const quoteForm=document.getElementById('quote-form'), quoteStatus=document.getElementById('quote-status'), quoteResult=document.getElementById('quote-result');
+quoteForm.addEventListener('submit',async e=>{
+  e.preventDefault();quoteResult.replaceChildren();quoteStatus.textContent='計算中…';
+  try{
+    const body=Object.fromEntries(new FormData(quoteForm));
+    body.cost_as_of=new Date(body.cost_as_of).toISOString();
+    const r=await fetch('/api/v1/intelligence/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const d=await r.json();if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:'輸入資料不正確');
+    quoteStatus.textContent='試算結果（非已驗證市場利潤）';
+    for(const [key,label] of [['landed_purchase_cost','換算進貨成本（含進貨運費）'],['fixed_cost','固定成本合計'],['variable_fees','按售價計的費用'],['total_cost','總成本'],['net_profit','預估每單淨利'],['margin_pct','預估淨利率 %'],['break_even_price','損益平衡售價'],['target_price','目標淨利率售價']]){
+      const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=d[key];quoteResult.append(dt,dd);
+    }
+  }catch(err){quoteStatus.textContent='試算失敗：'+err.message;}
+});
 </script></html>
