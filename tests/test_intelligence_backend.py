@@ -1,0 +1,64 @@
+"""Backend integration tests; run with existing FastAPI requirements + httpx."""
+import importlib.util
+import os
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+from intelligence.import_manual import import_manual
+
+ROOT = Path(__file__).resolve().parents[1]
+FRONTEND = ROOT / "selekt" / "selekt-frontend"
+
+
+class BackendTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.db = Path(temp.name) / "test.db"
+        env = patch.dict(os.environ, {"SELEKT_DB_PATH": str(self.db), "SELEKT_LICENSE_SECRET": ""})
+        env.start()
+        self.addCleanup(env.stop)
+        sys.path.insert(0, str(FRONTEND))
+        self.addCleanup(lambda: sys.path.remove(str(FRONTEND)))
+        spec = importlib.util.spec_from_file_location("intelligence_backend_fixture", FRONTEND / "main.py")
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+        self.client = TestClient(self.module.app)
+
+    def test_no_seed_legacy_block_and_no_public_write(self):
+        with sqlite3.connect(self.db) as conn:
+            for table in ("products", "competitors", "comp_events"):
+                self.assertEqual(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0)
+        self.assertEqual(self.client.get("/api/v1/intelligence/snapshots").json()["total"], 0)
+        for path in ("products", "dashboard/summary", "radar/categories", "trend/ranking",
+                     "competitors/list", "profit/exchange_rate"):
+            self.assertEqual(self.client.get("/api/v1/" + path).status_code, 503)
+        self.assertEqual(self.client.post("/api/v1/import/from-shopee", json={}).status_code, 503)
+        self.assertEqual(self.client.post("/api/v1/intelligence/snapshots", json={}).status_code, 503)
+        self.assertIn("經本機操作員審查", self.client.get("/ui").text)
+
+    def test_verified_observation_and_old_data_isolation(self):
+        now = datetime.now(timezone.utc)
+        conn = sqlite3.connect(self.db)
+        self.addCleanup(conn.close)
+        conn.execute("INSERT INTO products(name,category,price_twd,source_price_cny) VALUES ('legacy','x',999,0)")
+        conn.commit()
+        import_manual(conn, [dict(product_id="fixture", name="reviewed", price="200",
+                            source_url="https://example.invalid/x", evidence_id="fixture",
+                            observed_at=now.isoformat(), sales_period="30d", sales=0)],
+                      now=now, attested=True)
+        result = self.client.get("/api/v1/intelligence/snapshots").json()
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["data"][0]["monthly_sales"], 0)
+        self.assertEqual(result["data"][0]["price"], "200")
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM products").fetchone()[0], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

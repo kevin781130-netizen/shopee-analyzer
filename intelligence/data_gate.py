@@ -58,7 +58,8 @@ def assess_snapshot(record, *, now, max_age=timedelta(hours=24)):
         reasons.append("missing_product_id")
     if not _positive_price(record.get("price")):
         reasons.append("invalid_price")
-    if record.get("source_kind") not in ALLOWED_SOURCES or record.get("source_authorized") is not True:
+    kind = record.get("source_kind")
+    if not isinstance(kind, str) or kind not in ALLOWED_SOURCES or record.get("source_authorized") is not True:
         reasons.append("source_not_authorized")
     if not _https_url(record.get("source_url")) or not _nonempty(record.get("evidence_id")):
         reasons.append("missing_provenance")

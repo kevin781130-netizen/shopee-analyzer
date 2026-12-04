@@ -54,7 +54,14 @@ app.add_middleware(
 
 # ── DB ──────────────────────────────────────────────────────────────────────
 
-DB = "selekt.db"
+DB = os.environ.get("SELEKT_DB_PATH", "selekt.db")
+
+# Shared core lives at the repository root; support existing cwd launchers.
+from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from datetime import datetime, timezone
+from intelligence.snapshot_store import init_snapshot_table, latest_prices
 
 from contextlib import contextmanager
 
@@ -118,7 +125,7 @@ def init_db():
         INSERT OR IGNORE INTO weights (id) VALUES (1);
         """)
         _migrate_products(c)
-        _seed(c)
+        init_snapshot_table(c)
 
 
 def _migrate_products(c):
@@ -132,49 +139,6 @@ def _migrate_products(c):
     c.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_products_shopee_id "
         "ON products(shopee_product_id) WHERE shopee_product_id IS NOT NULL"
-    )
-
-def _seed(c):
-    if c.execute("SELECT COUNT(*) FROM products").fetchone()[0] > 0:
-        return
-
-    c.executemany(
-        "INSERT INTO products (name,category,price_twd,monthly_sales,review_count,"
-        "avg_rating,competitor_count,weight_kg,logistics_class,source_price_cny,status)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-        [
-            ("不鏽鋼三層浴室收納架","收納",189,420,186,4.7,87,1.2,"medium",25,"track"),
-            ("矽膠密封保鮮盒 6件組","廚房",259,310,240,4.5,142,0.8,"small",35,"track"),
-            ("北歐風鞋架 五層可調",  "收納",349,380,155,4.6, 65,2.5,"large", 60,"track"),
-            ("無痕掛鉤 304不鏽鋼 10入","浴室",129,520,310,4.8,198,0.3,"small", 8,"watch"),
-            ("珪藻土腳踏墊 速乾吸水","浴室",199,390,178,4.7, 73,1.5,"medium",30,"track"),
-            ("廚房紙巾架 磁吸壁掛式","廚房",149,280,120,4.4, 55,0.4,"small", 12,"watch"),
-            ("折疊曬衣架 不鏽鋼加粗","收納",299,245, 98,4.5, 44,1.8,"medium",45,"pass"),
-        ]
-    )
-
-    c.executemany(
-        "INSERT INTO competitors (shop_name,category,score,market_share,delta_pct,delta_up)"
-        " VALUES (?,?,?,?,?,?)",
-        [
-            ("愛美家旗艦店", "收納·廚房", 78, 24.0,  3.0, 1),
-            ("居家好物直營", "浴室·收納", 72, 18.0, -2.0, 0),
-            ("台灣好物嚴選", "全品類",    68, 15.0,  1.0, 1),
-            ("收納達人店",   "收納專營",  65, 12.0,  5.0, 1),
-            ("生活質感小舖", "廚房·浴室", 61,  9.0, -4.0, 0),
-        ]
-    )
-
-    now = int(time.time())
-    c.executemany(
-        "INSERT INTO comp_events (shop_name,event_type,product,detail,happened_at)"
-        " VALUES (?,?,?,?,?)",
-        [
-            ("愛美家旗艦店", "price_down", "不鏽鋼三層架",    "降價 NT$30",        now - 600),
-            ("居家好物直營", "new_product","矽膠密封盒組合",   "新品上架",          now - 3600),
-            ("台灣好物嚴選", "rating_drop","浴室置物架",       "評分 4.5→4.1",     now - 10800),
-            ("收納達人店",   "restock",    "折疊鞋架",         "大量補貨",          now - 18000),
-        ]
     )
 
 init_db()
@@ -877,11 +841,7 @@ import os as _os
 
 @app.get("/ui", response_class=_HTML, include_in_schema=False)
 def serve_ui():
-    html_path = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "index.html")
-    if _os.path.exists(html_path):
-        with open(html_path, encoding="utf-8") as f:
-            return f.read()
-    return _HTML(content="<h1>前端文件未找到，請確認 index.html 與 main.py 在同一目錄</h1>")
+    return Path(__file__).with_name("intelligence.html").read_text(encoding="utf-8")
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -900,3 +860,23 @@ def _lic_activate(body: _LicActivate):
     if _lic.activate(body.key):
         return {"ok": True, "message": "授權成功！系統已解鎖。"}
     return JSONResponse({"ok": False, "message": "密鑰無效，請確認後重試"}, status_code=400)
+
+# Knife 04: legacy analysis routes are not production interfaces.
+# Keep their implementation for later migration, but unregister all v1 routes.
+app.router.routes[:] = [
+    route for route in app.router.routes
+    if not getattr(route, "path", "").startswith("/api/v1/")
+]
+
+
+@app.get("/api/v1/intelligence/snapshots")
+def intelligence_snapshots(limit: int = Query(100, ge=1, le=200)):
+    with get_conn() as conn:
+        return latest_prices(conn, now=datetime.now(timezone.utc), limit=limit)
+
+
+@app.api_route("/api/v1/{legacy_path:path}",
+               methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+               include_in_schema=False)
+def legacy_unavailable(legacy_path: str):
+    raise HTTPException(503, "Legacy analysis disabled: verified data required")

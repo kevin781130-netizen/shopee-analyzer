@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shopee Intelligence</title>
+<style>body{font:16px system-ui,sans-serif;margin:2rem;color:#20242a;background:#fafafa}main{max-width:1000px;margin:auto}table{border-collapse:collapse;width:100%;background:white}th,td{padding:.65rem;border-bottom:1px solid #ddd;text-align:left;overflow-wrap:anywhere}button{padding:.5rem 1rem}#status{margin:1rem 0}.scroll{overflow-x:auto}</style>
+<main><h1>Shopee Intelligence</h1><p>台灣市場｜經本機操作員審查的價格觀測（24 小時內）。非即時交易行情，尚無選品排名或利潤推薦。</p>
+<button id="refresh">重新整理</button><p id="status" role="status">讀取中…</p>
+<div class="scroll"><table><thead><tr><th>商品</th><th>價格 (TWD)</th><th>30 天銷量</th><th>觀測時間 (UTC)</th><th>證據 / 來源</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p>舊版分析與自動採集暫停；無可信資料時不會顯示示範數值。</p></main>
+<script>
+const statusEl = document.getElementById('status');
+const rowsEl = document.getElementById('rows');
+async function load() {
+  rowsEl.replaceChildren();
+  statusEl.textContent = '讀取中…';
+  try {
+    const response = await fetch('/api/v1/intelligence/snapshots', {cache: 'no-store'});
+    if (!response.ok) throw Error('HTTP ' + response.status);
+    const result = await response.json();
+    statusEl.textContent = result.total ? '有效觀測：' + result.total + '；顯示：' + result.data.length : '目前沒有符合規則的價格資料';
+    for (const item of result.data) {
+      const tr = document.createElement('tr');
+      for (const value of [item.name, item.price, item.monthly_sales ?? '未知', item.observed_at, item.evidence_id + ' / ' + item.source_url]) {
+        const td = document.createElement('td'); td.textContent = String(value); tr.append(td);
+      }
+      rowsEl.append(tr);
+    }
+  } catch (error) { statusEl.textContent = '資料無法取得：' + error.message; }
+}
+document.getElementById('refresh').addEventListener('click', load);
+load();
+</script></html>

@@ -1,0 +1,96 @@
+"""Append-only trusted snapshot boundary; no public HTTP write endpoint."""
+import json
+from datetime import datetime, timezone
+from decimal import Decimal
+
+from .data_gate import assess_snapshot
+
+
+def init_snapshot_table(conn):
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS intelligence_snapshots (
+            product_id TEXT NOT NULL,
+            observed_at TEXT NOT NULL,
+            payload TEXT NOT NULL,
+            PRIMARY KEY (product_id, observed_at)
+        )
+    """)
+
+
+def record_verified_snapshot(conn, record, *, now):
+    """Called only by a trusted local verifier, not by an HTTP client."""
+    result = assess_snapshot(record, now=now)
+    if not result.price_eligible:
+        raise ValueError(", ".join(result.reasons))
+    name = record.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("missing_product_name")
+    period = record.get("sales_period")
+    sales = record.get("sales")
+    if period not in ("30d", "lifetime", "unknown"):
+        raise ValueError("invalid_sales_period")
+    if period == "unknown":
+        if sales is not None:
+            raise ValueError("unknown_sales_period_requires_null")
+    elif type(sales) is not int or not 0 <= sales <= 2**63 - 1:
+        raise ValueError("invalid_sales")
+    product_id = record["product_id"].strip()
+    observed_at = record["observed_at"].astimezone(timezone.utc).isoformat(timespec="microseconds")
+    payload = {
+        "product_id": product_id, "name": name.strip(),
+        "market": "tw", "currency": "TWD",
+        "price": str(Decimal(record["price"])),
+        "source_kind": record["source_kind"],
+        "source_url": record["source_url"],
+        "evidence_id": record["evidence_id"],
+        "source_authorized": True, "evidence_verified": True, "is_demo": False,
+        "observed_at": observed_at, "sales_period": period, "sales": sales,
+    }
+    conn.execute(
+        "INSERT INTO intelligence_snapshots(product_id, observed_at, payload) VALUES (?, ?, ?)",
+        (product_id, observed_at, json.dumps(payload, ensure_ascii=False)),
+    )
+    return payload
+
+
+def latest_prices(conn, *, now, limit=100):
+    """Only the latest observation for each item is eligible; never fall back."""
+    if type(limit) is not int or not 1 <= limit <= 200:
+        raise ValueError("invalid_limit")
+    rows = conn.execute("""
+        SELECT s.product_id, s.observed_at, s.payload
+        FROM intelligence_snapshots s
+        WHERE NOT EXISTS (
+            SELECT 1 FROM intelligence_snapshots newer
+            WHERE newer.product_id = s.product_id AND newer.observed_at > s.observed_at
+        )
+        ORDER BY s.observed_at DESC, s.product_id
+    """)
+    data, excluded, total = [], 0, 0
+    for product_id, observed_at, payload in rows:
+        try:
+            item = json.loads(payload)
+            if item["product_id"] != product_id or item["observed_at"] != observed_at:
+                raise ValueError("snapshot_identity_mismatch")
+            record = dict(item, observed_at=datetime.fromisoformat(observed_at))
+            result = assess_snapshot(record, now=now)
+            if not result.price_eligible:
+                excluded += 1
+                continue
+        except (ValueError, TypeError, KeyError, AttributeError):
+            excluded += 1
+            continue
+        total += 1
+        if len(data) < limit:
+            data.append({
+                "product_id": product_id, "name": item["name"], "price": item["price"],
+                "currency": item["currency"], "market": item["market"],
+                "source_kind": item["source_kind"], "source_url": item["source_url"],
+                "evidence_id": item["evidence_id"], "observed_at": observed_at,
+                "sales_period": item["sales_period"], "sales": item["sales"],
+                "monthly_sales": item["sales"] if result.demand_eligible else None,
+                "demand_eligible": result.demand_eligible,
+                "recommendation_status": "unavailable",
+            })
+    return {"status": "available" if total else "unavailable",
+            "total": total, "excluded": excluded, "data": data}
