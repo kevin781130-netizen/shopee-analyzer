@@ -32,3 +32,6 @@ python -m unittest discover -s tests -p 'test_intelligence_*.py' -v
 
 ## 授權
 MIT，見 LICENSE。原 donor README 歷史保留於基準 commit 1b6a36f10bc33ee39e847b0b1b6a2df72a30ce73。
+
+## Nexscope（試接、尚未通過真實資料驗證）
+先取得資料研究及儲存許可，才可執行本機資格檢查 CLI。詳見 [Knife 11](docs/INTELLIGENCE_KNIFE11.md)。每次最多一頁 20 筆，不自動入庫、不自動扣費、不提供即時性保證。金鑰僅讀取本機 NEXSCOPE_API_KEY 環境變數。
