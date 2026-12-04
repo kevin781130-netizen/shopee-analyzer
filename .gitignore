@@ -1,0 +1,7 @@
+.venv-intelligence/
+__pycache__/
+*.py[cod]
+*.db
+*.db-wal
+*.db-shm
+reviewed*.json

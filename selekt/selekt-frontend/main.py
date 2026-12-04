@@ -842,8 +842,11 @@ from fastapi.responses import HTMLResponse as _HTML
 import os as _os
 
 @app.get("/ui", response_class=_HTML, include_in_schema=False)
-def serve_ui():
-    return Path(__file__).with_name("intelligence.html").read_text(encoding="utf-8")
+def serve_ui(request: Request):
+    page = Path(__file__).with_name("intelligence.html").read_text(encoding="utf-8")
+    token = operator_page_token(request)
+    return _HTML(page.replace("__OPERATOR_TOKEN__", token), headers={"Cache-Control": "no-store",
+                 "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY"})
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -926,6 +929,24 @@ def intelligence_explain(cohort: str = Query(..., min_length=1, max_length=100))
     with get_conn() as conn:
         ranked = rank_products(conn, cohort=cohort.strip(), now=datetime.now(timezone.utc), limit=10)
     return explain_rank(ranked)
+
+
+from intelligence.operator_import import require_local_operator, read_import_payload, operator_page_token
+from intelligence.import_manual import import_manual
+from intelligence.selection import import_profiles
+
+
+@app.post("/api/v1/intelligence/operator/import/{kind}")
+async def intelligence_operator_import(kind: Literal["snapshots", "profiles"], request: Request):
+    require_local_operator(request)
+    rows = await read_import_payload(request)
+    try:
+        with get_conn() as conn:
+            importer = import_manual if kind == "snapshots" else import_profiles
+            count = importer(conn, rows, now=datetime.now(timezone.utc), attested=True)
+        return {"imported": count, "kind": kind}
+    except (ValueError, TypeError, KeyError, ArithmeticError, sqlite3.Error) as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @app.api_route("/api/v1/{legacy_path:path}",

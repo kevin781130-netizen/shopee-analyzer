@@ -3,6 +3,10 @@
 <title>Shopee Intelligence</title>
 <style>body{font:16px system-ui,sans-serif;margin:2rem;color:#20242a;background:#fafafa}main{max-width:1000px;margin:auto}table{border-collapse:collapse;width:100%;background:white}th,td{padding:.65rem;border-bottom:1px solid #ddd;text-align:left;overflow-wrap:anywhere}button{padding:.5rem 1rem}#status{margin:1rem 0}.scroll{overflow-x:auto}</style>
 <main><h1>Shopee Intelligence</h1><p>台灣市場｜經本機操作員審查的價格觀測（24 小時內）。非即時交易行情，尚無選品排名或利潤推薦。</p>
+<details id="operator-panel" hidden><summary>匯入已審查的資料</summary><p>請先核對所有商品、銷量、成本與證據的正確性及使用權限。選取本機 JSON 檔案，資料只寫入本機 SQLite。</p>
+<form id="operator-form"><label>匯入種類 <select id="operator-kind"><option value="snapshots">商品價格與銷量</option><option value="profiles">成本與競爭證據</option></select></label> <input id="operator-file" type="file" accept=".json,application/json" required>
+<p><label><input id="operator-attest" type="checkbox" required> 我已審查全部資料及證據，並確認有權使用。</label></p>
+<button>匯入</button></form><p id="operator-status" role="status"></p><p>先匯入商品，再匯入對應成本與競品資料。JSON 欄位格式見專案 README。</p></details>
 <button id="refresh">重新整理</button><p id="status" role="status">讀取中…</p>
 <div class="scroll"><table><thead><tr><th>商品 / ID</th><th>價格 (TWD)</th><th>30 天銷量</th><th>觀測時間 (UTC)</th><th>證據 / 來源</th></tr></thead><tbody id="rows"></tbody></table></div>
 <p>舊版分析與自動採集暫停；無可信資料時不會顯示示範數值。</p><hr><h2>價格追蹤與樣本分布</h2><p>僅分析已匯入樣本，非蝦皮全站行情。漲跌以同商品最近兩筆有效觀測比較，不推測缺失資料。</p>
@@ -23,6 +27,25 @@
 <p><label>資料確認時間（本地） <input name="cost_as_of" type="datetime-local" required></label></p>
 <button type="submit">計算利潤與建議售價</button></form><p id="quote-status" role="status"></p><dl id="quote-result"></dl></main>
 <script>
+const operatorToken="__OPERATOR_TOKEN__";
+if(operatorToken && /^[a-f0-9]{64}$/.test(operatorToken)){
+  document.getElementById('operator-panel').hidden=false;
+  const form=document.getElementById('operator-form');
+  form.addEventListener('submit',async e=>{
+    e.preventDefault();
+    const out=document.getElementById('operator-status'),button=form.querySelector('button');
+    const file=document.getElementById('operator-file').files[0];
+    if(!file||file.size>900000){out.textContent='檔案不可超過 900 KB';return;}
+    button.disabled=true;out.textContent='匯入中…';
+    try{
+      const rows=JSON.parse(await file.text());
+      const kind=document.getElementById('operator-kind').value;
+      const r=await fetch('/api/v1/intelligence/operator/import/'+kind,{method:'POST',headers:{'Content-Type':'application/json','X-Operator-Token':operatorToken},body:JSON.stringify({attested:document.getElementById('operator-attest').checked,rows})});
+      const d=await r.json();if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:'資料格式不正確');
+      out.textContent='成功匯入 '+d.imported+' 筆';form.reset();load();loadMarket();
+    }catch(err){out.textContent='匯入拒絕：'+err.message;}finally{button.disabled=false;}
+  });
+}
 const statusEl = document.getElementById('status');
 const rowsEl = document.getElementById('rows');
 async function load() {

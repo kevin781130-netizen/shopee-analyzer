@@ -1,0 +1,7 @@
+# Knife 08 — native local release candidate
+
+Start.command (macOS) or Start.bat (Windows), Python 3.12/3.13 already installed; creates isolated .venv-intelligence and installs analysis requirements only. No Docker, WSL, Homebrew, Xcode or global install. Existing database path preserved; SELEKT_DB_PATH or --db overrides. Foreground server at 127.0.0.1:8002; Ctrl-C to stop. Launcher verifies its own token before opening browser, no process-wide kills, refuses occupied port. Legacy install.sh no longer regenerates unsafe scripts or installs collector. Old collector remains in source, not launched.
+
+Optional local UI imports enabled only by launcher-created random per-process token, loopback client/Host, exact same-origin, JSON type, body cap and explicit operator attestation. No public import route is enabled without token. Local machine account is the trust boundary; evidence is operator-attested, not independently verified. CLI imports still supported. No network collection.
+
+CI: Linux, Windows, macOS hosted ARM/Intel (runner availability permitting); offline unit/API and real HTTP subprocess smoke. Pylint updated to supported Python and narrowed to error-only new intelligence package; legacy donor lint is not a release acceptance claim. macOS Monterey 12.6.2 Intel, Windows physical PC and Apple Silicon physical machine require local UAT. No LM Studio real inference or live Shopee data tested. Browser JS interaction needs actual browser UAT.
