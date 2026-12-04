@@ -21,7 +21,10 @@
 成本競品：陣列，每筆包含 product_id、cohort、comparable_count（非負整數）、competition_reference、competition_as_of、snapshot_evidence_id、snapshot_observed_at、quote。quote 欄位與定價表一致，數值均使用十進位字串：
 sale_price, purchase_price_cny, fx_twd_per_cny, inbound_shipping, outbound_shipping, packaging, fixed_order_fee, ad_cost, return_reserve, other_cost, platform_fee_pct, payment_fee_pct, tax_pct, target_margin_pct, cost_reference, cost_as_of（ISO 8601 含時區）。所有成本與費率明確填寫，無費用才填 0。報價須與最近商品觀測價格一致。詳見 docs/INTELLIGENCE_KNIFE07.md。
 
-匯入者必須實際審查證據與資料權限；不提供假資料、已驗證行情或自動採購保證。目前無授權即時蝦皮來源，不能當成全站即時選品系統。
+匯入者必須實際審查證據與資料權限；不提供假資料、已驗證行情或自動採購保證。目前無已核實的即時蝦皮來源，不能當成全站即時選品系統。
+
+## 授權資料來源介面
+支援以本機 CLI 主動更新經授權、符合標準 JSON 契約的 HTTPS Feed；不自動呼叫未公開的蝦皮 API。需先取得資料供應商或官方資料的市場研究使用權限，並建立對應的正規化介面。設定方式及欄位規格見 [Knife 09](docs/INTELLIGENCE_KNIFE09.md)。尚未取得真實端點、帳號或資料，不能宣稱已接通蝦皮。
 
 ## 驗證
 python -m pip install -r selekt/selekt-frontend/requirements.txt httpx

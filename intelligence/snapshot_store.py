@@ -46,6 +46,11 @@ def record_verified_snapshot(conn, record, *, now):
         "source_authorized": True, "evidence_verified": True, "is_demo": False,
         "observed_at": observed_at, "sales_period": period, "sales": sales,
     }
+    if record["source_kind"] != "manual":
+        ref = record.get("authorization_reference")
+        if not isinstance(ref, str) or not ref.strip():
+            raise ValueError("missing_authorization_reference")
+        payload["authorization_reference"] = ref.strip()
     conn.execute(
         "INSERT INTO intelligence_snapshots(product_id, observed_at, payload) VALUES (?, ?, ?)",
         (product_id, observed_at, json.dumps(payload, ensure_ascii=False)),
@@ -73,7 +78,10 @@ def decode_snapshot(product_id, observed_at, payload, *, now, max_age=timedelta(
                 return None
         elif type(sales) is not int or not 0 <= sales <= 2**63 - 1:
             return None
+        if item["source_kind"] != "manual" and (not isinstance(item.get("authorization_reference"), str) or not item["authorization_reference"].strip()):
+            return None
         return {
+            "authorization_reference": item.get("authorization_reference"),
             "product_id": product_id, "name": item["name"], "price": str(Decimal(item["price"])),
             "currency": item["currency"], "market": item["market"],
             "source_kind": item["source_kind"], "source_url": item["source_url"],

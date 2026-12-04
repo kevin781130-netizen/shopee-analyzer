@@ -1,4 +1,5 @@
 """Backend integration tests; run with existing FastAPI requirements + httpx."""
+from contextlib import closing
 import importlib.util
 import os
 from pathlib import Path
@@ -32,7 +33,7 @@ class BackendTests(unittest.TestCase):
         self.client = TestClient(self.module.app)
 
     def test_no_seed_legacy_block_and_no_public_write(self):
-        with sqlite3.connect(self.db) as conn:
+        with closing(sqlite3.connect(self.db)) as conn:
             for table in ("products", "competitors", "comp_events"):
                 self.assertEqual(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0)
         self.assertEqual(self.client.get("/api/v1/intelligence/snapshots").json()["total"], 0)
