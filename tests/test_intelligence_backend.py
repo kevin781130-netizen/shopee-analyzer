@@ -34,8 +34,8 @@ class BackendTests(unittest.TestCase):
 
     def test_no_seed_legacy_block_and_no_public_write(self):
         with closing(sqlite3.connect(self.db)) as conn:
-            for table in ("products", "competitors", "comp_events"):
-                self.assertEqual(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0)
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            self.assertEqual(tables, {"intelligence_snapshots", "intelligence_profiles"})
         self.assertEqual(self.client.get("/api/v1/intelligence/snapshots").json()["total"], 0)
         for path in ("products", "dashboard/summary", "radar/categories", "trend/ranking",
                      "competitors/list", "profit/exchange_rate"):
@@ -48,8 +48,12 @@ class BackendTests(unittest.TestCase):
         now = datetime.now(timezone.utc)
         conn = sqlite3.connect(self.db)
         self.addCleanup(conn.close)
+        conn.execute("CREATE TABLE products(name TEXT,category TEXT,price_twd REAL,source_price_cny REAL)")
         conn.execute("INSERT INTO products(name,category,price_twd,source_price_cny) VALUES ('legacy','x',999,0)")
         conn.commit()
+        self.module.init_db()
+        self.assertEqual([r[1] for r in conn.execute("PRAGMA table_info(products)")],
+                         ["name", "category", "price_twd", "source_price_cny"])
         import_manual(conn, [dict(product_id="fixture", name="reviewed", price="200",
                             source_url="https://example.invalid/x", evidence_id="fixture",
                             observed_at=now.isoformat(), sales_period="30d", sales=0)],

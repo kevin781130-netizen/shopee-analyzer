@@ -35,3 +35,6 @@ MIT，見 LICENSE。原 donor README 歷史保留於基準 commit 1b6a36f10bc33e
 
 ## Nexscope（試接、尚未通過真實資料驗證）
 先取得資料研究及儲存許可，才可執行本機資格檢查 CLI。詳見 [Knife 11](docs/INTELLIGENCE_KNIFE11.md)。每次最多一頁 20 筆，不自動入庫、不自動扣費、不提供即時性保證。金鑰僅讀取本機 NEXSCOPE_API_KEY 環境變數。
+
+## 交付狀態
+目前為離線功能候選版，未宣稱已具備蝦皮即時行情。合併前須檢查同一 commit 的四平台 CI、實機啟動及瀏覽器操作，並分開驗收真實資料供應商。詳見 [Knife 12](docs/INTELLIGENCE_KNIFE12.md)。

@@ -38,6 +38,16 @@ class FeedTests(unittest.TestCase):
             self.put(dict(self.row,price="200"))
         self.assertEqual(latest_prices(self.conn,now=self.now)["data"][0]["price"],"199")
 
+    def test_duplicate_does_not_delete_or_update(self):
+        self.put(self.row)
+        self.conn.executescript("""
+          CREATE TRIGGER prohibit_delete BEFORE DELETE ON intelligence_snapshots
+          BEGIN SELECT RAISE(ABORT,'append only'); END;
+          CREATE TRIGGER prohibit_update BEFORE UPDATE ON intelligence_snapshots
+          BEGIN SELECT RAISE(ABORT,'append only'); END;
+        """)
+        self.assertEqual(self.put(self.row), {"inserted":0,"unchanged":1})
+
     def test_approval_required(self):
         for kw in (dict(attested=False),dict(source_kind="manual"),dict(authorization_reference="")):
             with self.subTest(kw=kw), self.assertRaises(ValueError):

@@ -17,8 +17,8 @@ def init_snapshot_table(conn):
     """)
 
 
-def record_verified_snapshot(conn, record, *, now):
-    """Called only by a trusted local verifier, not by an HTTP client."""
+def normalize_verified_snapshot(record, *, now):
+    """Validate and normalize without touching SQLite."""
     result = assess_snapshot(record, now=now)
     if not result.price_eligible:
         raise ValueError(", ".join(result.reasons))
@@ -51,9 +51,15 @@ def record_verified_snapshot(conn, record, *, now):
         if not isinstance(ref, str) or not ref.strip():
             raise ValueError("missing_authorization_reference")
         payload["authorization_reference"] = ref.strip()
+    return payload
+
+
+def record_verified_snapshot(conn, record, *, now):
+    """Append a snapshot from the trusted ingress boundary."""
+    payload = normalize_verified_snapshot(record, now=now)
     conn.execute(
         "INSERT INTO intelligence_snapshots(product_id, observed_at, payload) VALUES (?, ?, ?)",
-        (product_id, observed_at, json.dumps(payload, ensure_ascii=False)),
+        (payload["product_id"], payload["observed_at"], json.dumps(payload, ensure_ascii=False)),
     )
     return payload
 

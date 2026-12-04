@@ -8,7 +8,7 @@ import sqlite3
 from urllib.parse import urlsplit
 import urllib.request
 
-from .snapshot_store import init_snapshot_table, record_verified_snapshot
+from .snapshot_store import init_snapshot_table, normalize_verified_snapshot
 
 MAX_BYTES = 4 * 1024 * 1024
 MAX_ROWS = 5000
@@ -62,6 +62,9 @@ def import_feed(conn, body, *, now, source_kind, authorization_reference, attest
     inserted = unchanged = 0
     with conn:
         init_snapshot_table(conn)
+        # Acquire the write lock before duplicate checks, including all-duplicate batches.
+        if not conn.in_transaction:
+            conn.execute('BEGIN IMMEDIATE')
         for row in rows:
             if not isinstance(row, dict) or set(row) != ROW_FIELDS:
                 raise ValueError("invalid observation fields")
@@ -71,27 +74,17 @@ def import_feed(conn, body, *, now, source_kind, authorization_reference, attest
             record = dict(row, observed_at=stamp, source_kind=source_kind,
                           source_authorized=True, evidence_verified=True, is_demo=False,
                           authorization_reference=authorization_reference)
-            # Repeated feed downloads may contain the same timestamp; never overwrite it.
-            if stamp.utcoffset() is None:
-                raise ValueError("timezone required")
-            canonical = stamp.astimezone(timezone.utc).isoformat(timespec="microseconds")
-            existing = conn.execute("SELECT payload FROM intelligence_snapshots WHERE product_id=? AND observed_at=?",
-                                    (row["product_id"].strip(), canonical)).fetchone()
+            payload = normalize_verified_snapshot(record, now=now)
+            existing = conn.execute(
+                "SELECT payload FROM intelligence_snapshots WHERE product_id=? AND observed_at=?",
+                (payload["product_id"], payload["observed_at"])).fetchone()
             if existing:
-                # Run the same validator on duplicate rows in a rolled-back savepoint.
-                conn.execute("SAVEPOINT validate_duplicate")
-                try:
-                    conn.execute("DELETE FROM intelligence_snapshots WHERE product_id=? AND observed_at=?",
-                                 (row["product_id"].strip(), canonical))
-                    expected = record_verified_snapshot(conn, record, now=now)
-                    if json.loads(existing[0]) != expected:
-                        raise ValueError("conflicting duplicate observation")
-                finally:
-                    conn.execute("ROLLBACK TO validate_duplicate")
-                    conn.execute("RELEASE validate_duplicate")
+                if json.loads(existing[0]) != payload:
+                    raise ValueError("conflicting duplicate observation")
                 unchanged += 1
             else:
-                record_verified_snapshot(conn, record, now=now)
+                conn.execute("INSERT INTO intelligence_snapshots(product_id,observed_at,payload) VALUES (?,?,?)",
+                             (payload["product_id"], payload["observed_at"], json.dumps(payload,ensure_ascii=False)))
                 inserted += 1
     return {"inserted": inserted, "unchanged": unchanged}
 
