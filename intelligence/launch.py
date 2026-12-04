@@ -94,17 +94,21 @@ def serve(exe, *, port, open_browser=True, db=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--install-only", action="store_true")
+    parser.add_argument("--uat", action="store_true", help="Run isolated offline acceptance and write evidence.")
     parser.add_argument("--serve-only", action="store_true", help="Use current Python; for CI or prepared environments.")
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--port", type=int, default=8002)
     parser.add_argument("--db", type=Path)
     args = parser.parse_args()
-    if not 1 <= args.port <= 65535 or (args.install_only and args.serve_only):
+    if not 1 <= args.port <= 65535 or sum((args.install_only, args.serve_only, args.uat)) > 1:
         parser.error("invalid port or incompatible options")
     try:
         exe = sys.executable if args.serve_only else ensure_environment()
         if args.install_only:
             return 0
+        if args.uat:
+            subprocess.run([str(exe), "-m", "pip", "install", "-r", str(ROOT / "requirements-uat.txt")], check=True)
+            return subprocess.call([str(exe), "-m", "intelligence.uat"], cwd=ROOT)
         return serve(exe, port=args.port, open_browser=not args.no_browser, db=args.db)
     except (RuntimeError, OSError, subprocess.CalledProcessError) as exc:
         print(f"Launch failed: {exc}", file=sys.stderr)

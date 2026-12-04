@@ -18,6 +18,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install -r selekt/selekt-frontend/requirements.txt httpx
-      - run: python -m unittest discover -s tests -p 'test_intelligence_*.py' -v
-      - run: python -m pip check
+      - run: python -m pip install -r selekt/selekt-frontend/requirements.txt -r requirements-uat.txt
+      - run: python -m intelligence.uat
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: acceptance-${{ matrix.os }}-${{ matrix.python }}
+          path: .uat-evidence/
+          include-hidden-files: true

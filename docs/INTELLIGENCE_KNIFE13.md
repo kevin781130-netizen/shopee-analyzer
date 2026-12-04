@@ -1,0 +1,9 @@
+# Knife 13 — offline acceptance handoff
+
+Prior commit 0d61efff: Linux, Windows, hosted Intel macOS and Pylint passed; hosted macOS ARM still queued at audit. No confirmed failing test to repair in those completed jobs. This commit requires new CI evidence.
+
+Verify.bat / Verify.command invoke the same native launcher with --uat. It provisions the existing project-local Python environment (3.12/3.13), installs a pinned httpx test dependency, runs dependency consistency, syntax compile, all offline unit/API and real loopback subprocess tests. CI uses the identical acceptance runner after installing dependencies. Logs and JSON report saved to ignored .uat-evidence directory; CI uploads them as artifacts. No paid API or model calls, no production database writes, no system software installation. Test fixtures use temporary DB only. Test output may contain synthetic fixtures, not market evidence.
+
+Real HTTP smoke now exercises empty state, rejected unauthenticated import, reviewed observation import, snapshots, price history, sample stats, quote, profile import, ranking, disabled AI and server shutdown/port release. Windows test teardown uses process-tree termination, not a proof of interactive graceful Ctrl-C handling. Browser JavaScript and real installed launcher provisioning are not verified by hosted CI.
+
+Manual UAT after OFFLINE_PASS: start native launcher with explicit disposable --db path; confirm UI empty state, import controls and browser calculation, inspect developer console, stop via Ctrl-C and verify port released. Actual macOS Monterey 12.6.2 Intel and physical Windows/Apple Silicon remain separate evidence. Live Nexscope rights/key/sample, data freshness and LM Studio real inference remain blocked. Do not merge automatically or label a real-time product release based solely on offline PASS.

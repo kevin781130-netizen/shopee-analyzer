@@ -10,6 +10,8 @@ import tempfile
 import time
 import unittest
 import urllib.request
+import urllib.error
+from intelligence.pricing import NUMERIC_FIELDS
 from datetime import datetime, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,18 +46,47 @@ class LaunchSmokeTests(unittest.TestCase):
                     time.sleep(.2)
                 match=re.search(r'const operatorToken="([a-f0-9]{64})"',page)
                 self.assertIsNotNone(match,"local operator page token unavailable")
+                def get(path):
+                    with opener.open(base+path, timeout=5) as r:
+                        return json.load(r)
+
+                def post(path, payload, token=None):
+                    headers={"Content-Type":"application/json","Origin":base}
+                    if token is not None:
+                        headers["X-Operator-Token"]=token
+                    request=urllib.request.Request(base+path,data=json.dumps(payload).encode(),headers=headers)
+                    with opener.open(request,timeout=5) as r:
+                        return json.load(r)
+
+                self.assertEqual(get("/api/v1/intelligence/snapshots")["total"],0)
+                self.assertEqual(get("/api/v1/intelligence/rank?cohort=smoke")["total"],0)
                 row=dict(product_id="smoke",name="test fixture",price="200",source_url="https://example.invalid/item",
                          evidence_id="fixture",observed_at=datetime.now(timezone.utc).isoformat(),
                          sales_period="30d",sales=5)
-                request=urllib.request.Request(base+"/api/v1/intelligence/operator/import/snapshots",
-                          data=json.dumps({"attested":True,"rows":[row]}).encode(),
-                          headers={"Content-Type":"application/json","Origin":base,"X-Operator-Token":match.group(1)})
-                with opener.open(request,timeout=5) as r:
-                    self.assertEqual(json.load(r)["imported"],1)
-                with opener.open(base+"/api/v1/intelligence/snapshots",timeout=5) as r:
-                    self.assertEqual(json.load(r)["total"],1)
-                with opener.open(base+"/api/v1/intelligence/market",timeout=5) as r:
-                    self.assertEqual(json.load(r)["sample_count"],1)
+                import_path="/api/v1/intelligence/operator/import/snapshots"
+                with self.assertRaises(urllib.error.HTTPError) as denied:
+                    post(import_path,{"attested":True,"rows":[row]})
+                self.assertEqual(denied.exception.code,403)
+                denied.exception.close()
+                token=match.group(1)
+                self.assertEqual(post(import_path,{"attested":True,"rows":[row]},token)["imported"],1)
+                self.assertEqual(get("/api/v1/intelligence/snapshots")["total"],1)
+                self.assertEqual(get("/api/v1/intelligence/market")["sample_count"],1)
+                self.assertEqual(get("/api/v1/intelligence/history?product_id=smoke")["total"],1)
+                quote=dict.fromkeys(NUMERIC_FIELDS,"0")
+                quote.update(sale_price="200",purchase_price_cny="20",fx_twd_per_cny="4.5",
+                             platform_fee_pct="10",target_margin_pct="20",
+                             cost_reference="test fixture",cost_as_of=row["observed_at"])
+                self.assertEqual(post("/api/v1/intelligence/quote",quote)["net_profit"],"90.00")
+                profile=dict(product_id="smoke",cohort="smoke",comparable_count=5,
+                             competition_reference="test fixture",competition_as_of=row["observed_at"],
+                             snapshot_evidence_id="fixture",snapshot_observed_at=row["observed_at"],quote=quote)
+                self.assertEqual(post("/api/v1/intelligence/operator/import/profiles",
+                                     {"attested":True,"rows":[profile]},token)["imported"],1)
+                rank=get("/api/v1/intelligence/rank?cohort=smoke")
+                self.assertEqual(rank["total"],1)
+                self.assertEqual(rank["data"][0]["product_id"],"smoke")
+                self.assertEqual(post("/api/v1/intelligence/explain?cohort=smoke",{})["reason"],"model_not_configured")
             finally:
                 # Stop only this test's process tree; no broad process-name matching.
                 if proc.poll() is None:
@@ -66,3 +97,12 @@ class LaunchSmokeTests(unittest.TestCase):
                         # Launcher handles SIGTERM and terminates its own child.
                         proc.terminate()
                     proc.wait(timeout=15)
+                deadline=time.monotonic()+5
+                while time.monotonic()<deadline:
+                    with socket.socket() as probe:
+                        probe.settimeout(.3)
+                        if probe.connect_ex(("127.0.0.1",port)) != 0:
+                            break
+                    time.sleep(.1)
+                else:
+                    self.fail("test server still listening after shutdown")
