@@ -27,8 +27,8 @@ sale_price, purchase_price_cny, fx_twd_per_cny, inbound_shipping, outbound_shipp
 支援以本機 CLI 主動更新經授權、符合標準 JSON 契約的 HTTPS Feed；不自動呼叫未公開的蝦皮 API。需先取得資料供應商或官方資料的市場研究使用權限，並建立對應的正規化介面。設定方式及欄位規格見 [Knife 09](docs/INTELLIGENCE_KNIFE09.md)。尚未取得真實端點、帳號或資料，不能宣稱已接通蝦皮。
 
 ## 驗證
-python -m pip install -r selekt/selekt-frontend/requirements.txt httpx
-python -m unittest discover -s tests -p 'test_intelligence_*.py' -v
+python -m pip install -r selekt/selekt-frontend/requirements.txt -r requirements-uat.txt
+python -m intelligence.uat
 
 ## 授權
 MIT，見 LICENSE。原 donor README 歷史保留於基準 commit 1b6a36f10bc33ee39e847b0b1b6a2df72a30ce73。
