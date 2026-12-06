@@ -164,8 +164,10 @@ class BrowserUITests(unittest.TestCase):
                             page.locator("#ai-settings-panel summary").click()
                             expect(page.locator("#ai-provider")).to_have_value("lm_studio")
                             page.locator("#ai-model").fill("browser-fixture-model")
+                            expect(page.locator("#ai-test")).to_be_disabled()
                             page.locator("#ai-settings-form button[type=submit]").click()
                             expect(page.locator("#ai-settings-status")).to_contain_text("設定已儲存")
+                            expect(page.locator("#ai-test")).to_be_enabled()
                             page.reload(wait_until="networkidle")
                             expect(page.locator("#ai-model")).to_have_value("browser-fixture-model")
 

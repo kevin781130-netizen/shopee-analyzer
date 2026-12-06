@@ -147,6 +147,12 @@ const aiModel=document.getElementById('ai-model');
 const aiEndpoint=document.getElementById('ai-endpoint');
 const aiKey=document.getElementById('ai-api-key');
 const aiSettingsStatus=document.getElementById('ai-settings-status');
+let aiSettingsDirty=false;
+function markAiSettingsDirty(){
+  aiSettingsDirty=true;
+  document.getElementById('ai-test').disabled=true;
+  aiSettingsStatus.textContent='設定有變更；請先儲存，再測試連線。';
+}
 function updateAiProviderFields(){
   const local=aiProvider.value==='lm_studio';
   const custom=aiProvider.value==='openai_compatible';
@@ -162,7 +168,12 @@ aiProvider.addEventListener('change',()=>{
   aiKey.value='';document.getElementById('ai-clear-key').checked=false;
   document.getElementById('ai-key-status').textContent='';
   updateAiProviderFields();
+  markAiSettingsDirty();
 });
+for(const field of [aiModel,aiEndpoint,aiKey,document.getElementById('ai-clear-key')]){
+  field.addEventListener('input',markAiSettingsDirty);
+  field.addEventListener('change',markAiSettingsDirty);
+}
 async function loadAiSettings(){
   try{
     const r=await fetch('/api/v1/intelligence/ai/settings',{cache:'no-store'});
@@ -171,6 +182,8 @@ async function loadAiSettings(){
     aiProvider.value=d.provider;aiModel.value=d.model;aiEndpoint.value=d.endpoint||'';
     aiKey.value='';document.getElementById('ai-clear-key').checked=false;
     updateAiProviderFields();
+    aiSettingsDirty=false;
+    document.getElementById('ai-test').disabled=!operatorToken;
     document.getElementById('ai-key-status').textContent=d.api_key_required
       ?d.api_key_configured?'API Key 已保存於作業系統憑證管理員。'
        :d.credential_store_available?'尚未保存 API Key。':'系統憑證管理員不可用，無法安全保存 API Key。'
@@ -200,11 +213,14 @@ document.getElementById('ai-settings-form').addEventListener('submit',async e=>{
     document.getElementById('ai-key-status').textContent=d.api_key_required
       ?d.api_key_configured?'API Key 已保存於作業系統憑證管理員。':'尚未保存 API Key。'
       :'本地模型不需要雲端 API Key。';
+    aiSettingsDirty=false;
+    document.getElementById('ai-test').disabled=!operatorToken;
     aiSettingsStatus.textContent='設定已儲存。切換模型不會改動選品排名。';
   }catch(err){aiSettingsStatus.textContent='儲存失敗：'+err.message;}
   finally{button.disabled=false;}
 });
 document.getElementById('ai-test').addEventListener('click',async()=>{
+  if(aiSettingsDirty){aiSettingsStatus.textContent='請先儲存設定，再測試連線。';return;}
   const button=document.getElementById('ai-test');
   button.disabled=true;aiSettingsStatus.textContent='測試連線中…（只傳送測試文字）';
   try{
