@@ -30,7 +30,7 @@ class BackendTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("intelligence_backend_fixture", FRONTEND / "main.py")
         self.module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.module)
-        self.client = TestClient(self.module.app, base_url="http://127.0.0.1:8002")
+        self.client = TestClient(self.module.app, base_url="http://127.0.0.1:8002",\n                                    client=("127.0.0.1", 8002))
 
     def test_no_seed_legacy_block_and_no_public_write(self):
         with closing(sqlite3.connect(self.db)) as conn:
@@ -61,6 +61,23 @@ class BackendTests(unittest.TestCase):
                             headers={"Host": "LOCALHOST:8002"}).status_code,
             200,
         )
+
+    def test_remote_peer_cannot_spoof_loopback_host(self):
+        remote = TestClient(
+            self.module.app,
+            base_url="http://127.0.0.1:8002",
+            client=("192.0.2.10", 45000),
+        )
+        try:
+            for path in ("/", "/ui", "/docs", "/api/license/status",
+                         "/api/v1/intelligence/snapshots",
+                         "/api/v1/intelligence/rank?cohort=test"):
+                with self.subTest(path=path):
+                    response = remote.get(path, headers={"Host": "127.0.0.1:8002"})
+                    self.assertEqual(response.status_code, 400)
+                    self.assertEqual(response.json()["error"], "local_only")
+        finally:
+            remote.close()
 
     def test_verified_observation_and_old_data_isolation(self):
         now = datetime.now(timezone.utc)
