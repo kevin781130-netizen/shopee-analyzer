@@ -58,7 +58,7 @@ class BrowserUITests(unittest.TestCase):
                     external_requests = []
                     with sync_playwright() as playwright:
                         browser = playwright.chromium.launch(headless=True)
-                    try:
+                        try:
                             page = browser.new_page()
                             page.set_default_timeout(12000)
                             page.on("console", lambda message: console_errors.append(message.text)
@@ -164,9 +164,9 @@ class BrowserUITests(unittest.TestCase):
                             self.assertEqual(external_requests, [], "UI must not contact external hosts")
                             self.assertEqual(page_errors, [], "uncaught browser JavaScript exceptions")
                             self.assertEqual(console_errors, [], "browser console errors")
-                    finally:
-                        browser.close()
-                        browser = None
+                        finally:
+                            browser.close()
+                            browser = None
                 except Exception as exc:
                     server_log.flush()
                     server_log.seek(0)
