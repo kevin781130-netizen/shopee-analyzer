@@ -62,6 +62,8 @@
   ];
   fragments.sort((a, b) => b[0].length - a[0].length);
   const textOriginals = new WeakMap();
+  const textRendered = new WeakMap();
+  const attributeRendered = new WeakMap();
   const attributeOriginals = new WeakMap();
   const skipTags = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'CODE', 'PRE']);
 
@@ -80,8 +82,32 @@
   }
 
   let language = readPreference();
+  const explicit = document.documentElement.dataset.i18nMode === 'explicit';
+  const pageMessages = window.SelektPageMessages || {};
+  const normalize = value => value.trim().replace(/\s+/g, ' ');
+  function choose(zh, en) { return language === 'en' ? en : zh; }
+  function pageText(source) {
+    if (typeof source !== 'string' || !source.trim()) return source;
+    const key = normalize(source);
+    const entry = Object.prototype.hasOwnProperty.call(pageMessages, key) ? pageMessages[key] : null;
+    if (!entry) return source;
+    return source.replace(source.trim(), entry[language === 'en' ? 0 : 1]);
+  }
+  function localizeStatic() {
+    document.documentElement.lang = language;
+    document.title = pageText(document.title);
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (!node.parentElement.closest('script,style,textarea,code,pre,[data-i18n-ignore]')) node.nodeValue = pageText(node.nodeValue);
+    }
+    for (const element of document.body.querySelectorAll('[placeholder],[title],[aria-label]')) {
+      for (const name of ['placeholder','title','aria-label']) if (element.hasAttribute(name)) element.setAttribute(name,pageText(element.getAttribute(name)));
+    }
+  }
 
   function translateText(source) {
+    if (explicit) return pageText(source);
     if (language !== 'en' || !source) return source;
     const trimmed = source.trim();
     if (translations[trimmed]) return source.replace(trimmed, translations[trimmed]);
@@ -91,13 +117,18 @@
   }
 
   function translateTextNode(node) {
-    if (!textOriginals.has(node)) textOriginals.set(node, node.nodeValue);
+    if (node.parentElement?.closest('script,style,noscript,textarea,code,pre,[data-i18n-ignore]')) return;
+    if (!textOriginals.has(node) || node.nodeValue !== textRendered.get(node)) textOriginals.set(node, node.nodeValue);
     const translated = translateText(textOriginals.get(node));
+    textRendered.set(node, translated);
     if (node.nodeValue !== translated) node.nodeValue = translated;
   }
 
   function translateAttributes(element) {
+    if (element.closest('[data-i18n-ignore]')) return;
     const names = ['placeholder', 'title', 'aria-label', 'alt'];
+    let rendered = attributeRendered.get(element);
+    if (!rendered) { rendered = Object.create(null); attributeRendered.set(element, rendered); }
     let originals = attributeOriginals.get(element);
     if (!originals) {
       originals = Object.create(null);
@@ -105,8 +136,9 @@
     }
     for (const name of names) {
       if (!element.hasAttribute(name)) continue;
-      if (!(name in originals)) originals[name] = element.getAttribute(name);
+      if (!(name in originals) || element.getAttribute(name) !== rendered[name]) originals[name] = element.getAttribute(name);
       const translated = translateText(originals[name]);
+      rendered[name] = translated;
       if (element.getAttribute(name) !== translated) element.setAttribute(name, translated);
     }
   }
@@ -127,11 +159,17 @@
 
   function setLanguage(next) {
     if (!supported.has(next)) return;
+    const changed = language !== next;
     language = next;
     try { localStorage.setItem(STORAGE_KEY, next); } catch (_) {}
     try {
       document.cookie = COOKIE_KEY + '=' + next + '; Path=/; Max-Age=31536000; SameSite=Lax';
     } catch (_) {}
+    if (explicit) {
+      if (changed) window.location.reload();
+      else { const select = document.getElementById('selekt-language-select'); if (select) select.value = next; }
+      return;
+    }
     document.documentElement.lang = next === 'en' ? 'en' : 'zh-TW';
     if (document.title) {
       if (!window.__selektTitleOriginal) window.__selektTitleOriginal = document.title;
@@ -157,6 +195,10 @@
     wrap.id = 'selekt-language-switcher';
     wrap.setAttribute('data-i18n-ignore', '');
     wrap.innerHTML = '<label for="selekt-language-select">語言</label><select id="selekt-language-select" aria-label="Language"><option value="zh-TW">繁體中文</option><option value="en">English</option></select>';
+    if (explicit) {
+      wrap.querySelector('label').textContent = choose('語言','Language');
+      wrap.title = choose('切換語言會重新載入頁面，未儲存的輸入將遺失。','Changing language reloads the page; unsaved inputs will be lost.');
+    }
     document.body.appendChild(wrap);
     document.getElementById('selekt-language-select').addEventListener('change', event => setLanguage(event.target.value));
   }
@@ -164,6 +206,7 @@
   function start() {
     mountSwitcher();
     setLanguage(language);
+    if (explicit) return;
     const observer = new MutationObserver(records => {
       for (const record of records) {
         if (record.type === 'characterData') translateTextNode(record.target);
@@ -184,6 +227,8 @@
     getLanguage: () => language,
     setLanguage,
     t: translateText,
+    choose,
+    localizeStatic,
     locale: () => language === 'en' ? 'en-US' : 'zh-TW'
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
