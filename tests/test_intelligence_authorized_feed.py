@@ -124,7 +124,7 @@ class FeedTests(unittest.TestCase):
                 pass
 
         target = ThreadingHTTPServer(("127.0.0.1", 0), TargetHandler)
-        target_thread = Thread(target.serve_forever, daemon=True)
+        target_thread = Thread(target=target.serve_forever, daemon=True)
         target_thread.start()
 
         class RedirectHandler(BaseHTTPRequestHandler):
@@ -140,7 +140,7 @@ class FeedTests(unittest.TestCase):
                 pass
 
         redirect = ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
-        redirect_thread = Thread(redirect.serve_forever, daemon=True)
+        redirect_thread = Thread(target=redirect.serve_forever, daemon=True)
         redirect_thread.start()
         try:
             with patch("intelligence.authorized_feed.validate_endpoint",
