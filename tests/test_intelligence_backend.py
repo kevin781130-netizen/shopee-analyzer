@@ -30,7 +30,7 @@ class BackendTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("intelligence_backend_fixture", FRONTEND / "main.py")
         self.module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.module)
-        self.client = TestClient(self.module.app)
+        self.client = TestClient(self.module.app, base_url="http://127.0.0.1:8002")
 
     def test_no_seed_legacy_block_and_no_public_write(self):
         with closing(sqlite3.connect(self.db)) as conn:
@@ -43,6 +43,24 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/v1/import/from-shopee", json={}).status_code, 503)
         self.assertEqual(self.client.post("/api/v1/intelligence/snapshots", json={}).status_code, 503)
         self.assertIn("經本機操作員審查", self.client.get("/ui").text)
+
+    def test_loopback_host_guard_rejects_dns_rebinding_hosts(self):
+        for path in ("/ui", "/api/v1/intelligence/snapshots", "/api/v1/intelligence/rank?cohort=test"):
+            with self.subTest(path=path):
+                response = self.client.get(path, headers={"Host": "attacker.example"})
+                self.assertEqual(response.status_code, 400)
+
+        response = self.client.post(
+            "/api/v1/intelligence/operator/import/snapshots",
+            headers={"Host": "attacker.example", "Origin": "http://attacker.example"},
+            json={},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            self.client.get("/api/v1/intelligence/snapshots",
+                            headers={"Host": "LOCALHOST:8002"}).status_code,
+            200,
+        )
 
     def test_verified_observation_and_old_data_isolation(self):
         now = datetime.now(timezone.utc)
