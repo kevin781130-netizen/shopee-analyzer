@@ -11,7 +11,7 @@ from typing import Optional
 
 from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, StreamingResponse, Response
 from pydantic import BaseModel
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -336,6 +336,13 @@ async def health():
 @app.get("/", response_class=HTMLResponse)
 async def dashboard():
     return TEMPLATE_PATH.read_text(encoding="utf-8")
+
+
+@app.get("/i18n.js", include_in_schema=False)
+async def serve_i18n():
+    source_path = Path(__file__).resolve().parents[1] / "selekt-frontend" / "i18n.js"
+    return Response(source_path.read_text(encoding="utf-8"), media_type="application/javascript",
+                    headers={"Cache-Control": "no-cache"})
 
 
 

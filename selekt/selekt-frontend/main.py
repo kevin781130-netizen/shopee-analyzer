@@ -8,7 +8,7 @@ import sys
 from typing import Literal
 
 from fastapi import FastAPI, Query, HTTPException, Request
-from fastapi.responses import HTMLResponse as _HTML, JSONResponse
+from fastapi.responses import HTMLResponse as _HTML, JSONResponse, Response
 from pydantic import BaseModel
 
 # Existing launchers import this file from the frontend directory.
@@ -33,7 +33,7 @@ DB = os.environ.get("SELEKT_DB_PATH", str(Path(__file__).with_name("selekt.db"))
 @app.middleware("http")
 async def _license_guard(request: Request, call_next):
     path = request.url.path
-    if path in ("/", "/ui", "/docs", "/openapi.json", "/api/license/status", "/api/license/activate"):
+    if path in ("/", "/ui", "/i18n.js", "/docs", "/openapi.json", "/api/license/status", "/api/license/activate"):
         return await call_next(request)
     status = _lic.get_status()
     if status["status"] in ("trial_expired", "key_expired"):
@@ -81,6 +81,12 @@ init_db()
 @app.get("/")
 def root():
     return {"service": "Shopee Intelligence", "version": "0.1.0", "status": "online"}
+
+
+@app.get("/i18n.js", include_in_schema=False)
+def serve_i18n():
+    source = Path(__file__).with_name("i18n.js").read_text(encoding="utf-8")
+    return Response(source, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/ui", response_class=_HTML, include_in_schema=False)
