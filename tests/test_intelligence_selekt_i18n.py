@@ -42,6 +42,7 @@ class SelektLanguageTests(unittest.TestCase):
                 expect(page.locator("#pg-title")).to_have_text("Dashboard")
                 expect(page.locator("#f-cat option").first).to_have_text("Storage")
                 self.assertEqual(page.locator("#f-cat").input_value(), "收納")
+                expect(page.locator("#db-tbody")).to_contain_text("No product data yet", timeout=15000)
                 page.evaluate("renderDashTable([{id:1,name:'收納',category:'收納',price_twd:199,monthly_sales:10,source_price_cny:25,weight_kg:1,logistics_class:'small',profit_rate:20,score_demand:80,score_competition:70,score_logistics:90,score_total:80,grade:'A'}])")
                 expect(page.locator("#db-tbody tr td").first).to_have_text("收納")
                 expect(page.locator("#db-tbody tr td").nth(1)).to_have_text("Storage")

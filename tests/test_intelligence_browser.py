@@ -71,7 +71,7 @@ class BrowserUITests(unittest.TestCase):
                             page.goto(base + "/ui", wait_until="networkidle", timeout=30000)
                             page.locator("#operator-panel summary").click()
     
-                            expect(page.get_by_role("heading", name="Shopee Intelligence")).to_be_visible()
+                            expect(page.get_by_role("heading", name="蝦皮智慧選品")).to_be_visible()
                             expect(page.locator("#operator-panel")).to_be_visible()
                             expect(page.locator("#status")).to_contain_text("目前沒有符合規則的價格資料")
                             expect(page.locator("#rows tr")).to_have_count(0)
@@ -81,7 +81,7 @@ class BrowserUITests(unittest.TestCase):
                             evidence_id = "ui-smoke-evidence-001"
                             snapshot = [{
                                 "product_id": product_id,
-                                "name": "UI smoke fixture",
+                                "name": "商品價格與銷量",
                                 "price": "200",
                                 "source_url": "https://shopee.tw/product/123/456",
                                 "evidence_id": evidence_id,
@@ -98,7 +98,7 @@ class BrowserUITests(unittest.TestCase):
                             page.locator("#operator-form button").click()
                             expect(page.locator("#operator-status")).to_contain_text("成功匯入 1 筆")
                             expect(page.locator("#rows tr")).to_have_count(1)
-                            expect(page.locator("#rows tr")).to_contain_text("UI smoke fixture")
+                            expect(page.locator("#rows tr")).to_contain_text("商品價格與銷量")
                             expect(page.locator("#market-status")).to_contain_text("近 24 小時商品樣本 1")
                             expect(page.locator("#market-bins tr")).to_have_count(6)
     
@@ -153,11 +153,11 @@ class BrowserUITests(unittest.TestCase):
                             page.locator("#rank-form button").click()
                             expect(page.locator("#rank-status")).to_contain_text("合格 1")
                             expect(page.locator("#rank-rows tr")).to_have_count(1)
-                            expect(page.locator("#rank-rows tr")).to_contain_text("UI smoke fixture")
+                            expect(page.locator("#rank-rows tr")).to_contain_text("商品價格與銷量")
     
                             page.locator("#explain-rank").click()
                             expect(page.locator("#ai-status")).to_contain_text(
-                                "AI 不可用：model_not_configured"
+                                "AI 不可用：尚未設定模型 (model_not_configured)"
                             )
                             page.wait_for_load_state("networkidle")
 
@@ -170,6 +170,36 @@ class BrowserUITests(unittest.TestCase):
                             expect(page.locator("#ai-test")).to_be_enabled()
                             page.reload(wait_until="networkidle")
                             expect(page.locator("#ai-model")).to_have_value("browser-fixture-model")
+
+                            picker = page.locator("#selekt-language-select")
+                            expect(picker).to_have_value("zh-TW")
+                            expect(page.get_by_role("heading", name="蝦皮智慧選品")).to_be_visible()
+                            picker.select_option("en")
+                            expect(page.locator("html")).to_have_attribute("lang", "en")
+                            expect(page.get_by_role("heading", name="Shopee Intelligence")).to_be_visible()
+                            expect(page.locator("#status")).to_contain_text("Valid observations: 1")
+                            expect(page.locator("#rows tr").first).to_contain_text("商品價格與銷量")
+                            expect(page.locator("#ai-model")).to_have_value("browser-fixture-model")
+                            expect(page.locator("#quote-fields label").first).to_contain_text("Planned selling price")
+                            page.locator("#ai-settings-panel summary").click()
+                            expect(page.locator("#ai-settings-form button[type=submit]")).to_have_text("Save settings")
+                            page.locator("#ai-provider").select_option("openai")
+                            expect(page.locator("#ai-key-row")).to_be_visible()
+                            expect(page.locator("#ai-test")).to_be_disabled()
+                            page.locator("#history-id").fill(product_id)
+                            page.locator("#history-form button").click()
+                            expect(page.locator("#history-status")).to_contain_text("Valid historical observations: 1")
+                            page.locator("#rank-cohort").fill("ui-smoke-cohort")
+                            page.locator("#rank-form button").click()
+                            expect(page.locator("#rank-status")).to_contain_text("Eligible: 1")
+                            expect(page.locator("#rank-rows tr").first).to_contain_text("商品價格與銷量")
+                            page.reload(wait_until="networkidle")
+                            expect(picker).to_have_value("en")
+                            expect(page.locator("#ai-provider")).to_have_value("lm_studio")
+                            picker.select_option("zh-TW")
+                            expect(page.get_by_role("heading", name="蝦皮智慧選品")).to_be_visible()
+                            expect(page.locator("#ai-model")).to_have_value("browser-fixture-model")
+                            expect(page.locator("#rows tr").first).to_contain_text("商品價格與銷量")
 
                             self.assertEqual(external_requests, [], "UI must not contact external hosts")
                             self.assertEqual(page_errors, [], "uncaught browser JavaScript exceptions")

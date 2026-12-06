@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="zh-TW" data-i18n-mode="explicit"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Shopee Intelligence</title>
-<style>body{font:16px system-ui,sans-serif;margin:2rem;color:#20242a;background:#fafafa}main{max-width:1000px;margin:auto}table{border-collapse:collapse;width:100%;background:white}th,td{padding:.65rem;border-bottom:1px solid #ddd;text-align:left;overflow-wrap:anywhere}button{padding:.5rem 1rem}#status{margin:1rem 0}.scroll{overflow-x:auto}</style>
+<style>body{font:16px system-ui,sans-serif;margin:2rem;color:#20242a;background:#fafafa}main{max-width:1000px;margin:auto}table{border-collapse:collapse;width:100%;background:white}th,td{padding:.65rem;border-bottom:1px solid #ddd;text-align:left;overflow-wrap:anywhere}button{padding:.5rem 1rem}#status{margin:1rem 0}.scroll{overflow-x:auto}.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.file-picker{display:inline-block;border:1px solid #777;border-radius:4px;padding:.35rem .6rem;cursor:pointer}.file-picker:focus-within,form:has(#operator-file:focus-visible) .file-picker{outline:2px solid currentColor}#operator-file-name{overflow-wrap:anywhere}</style>
 <main><h1>Shopee Intelligence</h1><p>台灣市場｜經本機操作員審查的價格觀測（24 小時內）。非即時交易行情，尚無選品排名或利潤推薦。</p>
 <details id="operator-panel" hidden><summary>匯入已審查的資料</summary><p>請先核對所有商品、銷量、成本與證據的正確性及使用權限。選取本機 JSON 檔案，資料只寫入本機 SQLite。</p>
-<form id="operator-form"><label>匯入種類 <select id="operator-kind"><option value="snapshots">商品價格與銷量</option><option value="profiles">成本與競爭證據</option></select></label> <input id="operator-file" type="file" accept=".json,application/json" required>
+<form id="operator-form"><label>匯入種類 <select id="operator-kind"><option value="snapshots">商品價格與銷量</option><option value="profiles">成本與競爭證據</option></select></label> <label for="operator-file" class="file-picker">Select JSON file</label> <span id="operator-file-name" data-i18n-ignore>No file selected</span><input id="operator-file" type="file" class="visually-hidden" accept=".json,application/json" required>
 <p><label><input id="operator-attest" type="checkbox" required> 我已審查全部資料及證據，並確認有權使用。</label></p>
 <button>匯入</button></form><p id="operator-status" role="status"></p><p>先匯入商品，再匯入對應成本與競品資料。JSON 欄位格式見專案 README。</p></details>
 <button id="refresh">重新整理</button><p id="status" role="status">讀取中…</p>
@@ -43,8 +43,14 @@
 <p><label>成本與費率依據 <input name="cost_reference" required maxlength="500" placeholder="報價單、費率表或估算依據"></label></p>
 <p><label>資料確認時間（本地） <input name="cost_as_of" type="datetime-local" required></label></p>
 <button type="submit">計算利潤與建議售價</button></form><p id="quote-status" role="status"></p><dl id="quote-result"></dl></main>
+<script>window.SelektPageMessages={"Shopee Intelligence":["Shopee Intelligence","蝦皮智慧選品"],"台灣市場｜經本機操作員審查的價格觀測（24 小時內）。非即時交易行情，尚無選品排名或利潤推薦。":["Taiwan market · Locally reviewed price observations (within 24 hours). Not live transaction prices. Rankings and profit estimates require sufficient evidence.","台灣市場｜經本機操作員審查的價格觀測（24 小時內）。非即時交易行情；選品排名與利潤試算須有足夠證據。"],"匯入已審查的資料":["Import reviewed data","匯入已審查的資料"],"請先核對所有商品、銷量、成本與證據的正確性及使用權限。選取本機 JSON 檔案，資料只寫入本機 SQLite。":["Verify the accuracy and usage rights of all products, sales, costs and evidence. Select a local JSON file. Data is written only to local SQLite.","請先核對所有商品、銷量、成本與證據的正確性及使用權限。選取本機 JSON 檔案，資料只寫入本機 SQLite。"],"匯入種類":["Import type","匯入種類"],"商品價格與銷量":["Product prices and sales","商品價格與銷量"],"成本與競爭證據":["Costs and competition evidence","成本與競爭證據"],"我已審查全部資料及證據，並確認有權使用。":["I have reviewed all data and evidence and confirm that I am authorized to use them.","我已審查全部資料及證據，並確認有權使用。"],"匯入":["Import","匯入"],"先匯入商品，再匯入對應成本與競品資料。JSON 欄位格式見專案 README。":["Import products first, then their associated costs and competitor data. See the project README for the JSON schema.","先匯入商品，再匯入對應成本與競品資料。JSON 欄位格式見專案 README。"],"重新整理":["Refresh","重新整理"],"讀取中…":["Loading…","讀取中…"],"商品 / ID":["Product / ID","商品／識別碼"],"價格 (TWD)":["Price (TWD)","價格（新台幣）"],"30 天銷量":["30-day sales","30 天銷量"],"觀測時間 (UTC)":["Observation time (UTC)","觀測時間（UTC）"],"證據 / 來源":["Evidence / Source","證據／來源"],"舊版分析與自動採集暫停；無可信資料時不會顯示示範數值。":["Legacy analytics and automated collection are disabled. No sample figures are shown without trustworthy data.","舊版分析與自動採集暫停；無可信資料時不會顯示示範數值。"],"價格追蹤與樣本分布":["Price tracking and sample distribution","價格追蹤與樣本分布"],"僅分析已匯入樣本，非蝦皮全站行情。漲跌以同商品最近兩筆有效觀測比較，不推測缺失資料。":["Analysis covers imported samples only, not the entire Shopee market. Price changes compare the two most recent valid observations for the same product. Missing data is not inferred.","僅分析已匯入樣本，非蝦皮全站行情。漲跌以同商品最近兩筆有效觀測比較，不推測缺失資料。"],"歷史範圍":["History range","歷史範圍"],"7 天":["7 days","7 天"],"30 天":["30 days","30 天"],"90 天":["90 days","90 天"],"更新分析":["Update analysis","更新分析"],"價格區間 TWD":["Price range (TWD)","價格區間（新台幣）"],"樣本數":["Sample count","樣本數"],"近期觀測漲跌":["Recent observed price changes","近期觀測漲跌"],"商品":["Product","商品"],"前次價格":["Previous price","前次價格"],"最新價格":["Latest price","最新價格"],"漲跌 %":["Change %","漲跌 %"],"最新觀測 UTC":["Latest observation (UTC)","最新觀測時間（UTC）"],"單一商品歷史":["Product price history","單一商品歷史"],"商品 ID":["Product ID","商品識別碼"],"查詢":["Search","查詢"],"觀測時間 UTC":["Observation time (UTC)","觀測時間（UTC）"],"價格 TWD":["Price (TWD)","價格（新台幣）"],"證據":["Evidence","證據"],"選品優先研究清單":["Priority product research list","選品優先研究清單"],"只比較相同分群、24 小時內有審查價格、30 天銷量、成本及競爭證據的商品。分數為規則式研究排序，不是進貨保證。":["Only compare products in the same cohort with reviewed prices within 24 hours, 30-day sales, costs and competition evidence. Scores are rule-based research rankings, not purchasing guarantees.","只比較相同分群、24 小時內有審查價格、30 天銷量、成本及競爭證據的商品。分數為規則式研究排序，不是進貨保證。"],"已匯入的分群名稱":["Imported cohort name","已匯入的分群名稱"],"查詢 TOP 20":["Find top 20","查詢前 20 名"],"本地 AI 解讀":["AI analysis","AI 解讀"],"排名":["Rank","排名"],"分數":["Score","分數"],"樣本競品數":["Comparable sample count","樣本競品數"],"估算淨利率 %":["Estimated net margin %","估算淨利率 %"],"目標售價 TWD":["Target selling price (TWD)","目標售價（新台幣）"],"AI 引擎設定":["AI engine settings","AI 引擎設定"],"設定模型、API 與連線":["Configure model, API and connection","設定模型、API 與連線"],"可切換本地或雲端模型。AI 只負責文字解讀，不會改動規則式排名、分數或採購決策。":["Switch between local and cloud models. AI provides written analysis only; it does not alter rule-based rankings, scores or purchasing decisions.","可切換本地或雲端模型。AI 只負責文字解讀，不會改動規則式排名、分數或採購決策。"],"Provider":["Provider","模型供應商"],"LM Studio（本地）":["LM Studio (local)","LM Studio（本機）"],"OpenAI 相容 API":["OpenAI-compatible API","OpenAI 相容 API"],"Model ID":["Model ID","模型識別碼"],"API Base URL":["API base URL","API 基礎網址"],"LM Studio 固定連線 http://127.0.0.1:1234/v1；請先在 LM Studio 載入模型並啟動 Local Server。":["LM Studio uses http://127.0.0.1:1234/v1. Load a model and start its local server first.","LM Studio 固定連線至 http://127.0.0.1:1234/v1；請先載入模型並啟動本機伺服器。"],"API Key":["API key","API 金鑰"],"清除這個 Provider 已保存的 API Key":["Delete the saved API key for this provider","清除這個供應商已儲存的 API 金鑰"],"API Key 僅送到本機後端並保存於作業系統憑證管理員，不會回傳前端或寫入 SQLite。自訂端點會收到該 Key，請確認主機可信。連線測試只傳送測試文字，不會傳送商品資料。":["API keys are sent only to the local backend for storage in the OS credential manager. They are never returned to the UI or stored in SQLite. A custom endpoint receives its key; use only trusted hosts. Connection tests send test text, not product data.","API 金鑰由本機後端儲存於作業系統憑證管理員，不會回傳前端或寫入 SQLite。自訂端點會收到該金鑰，請確認主機可信。連線測試只傳送測試文字，不會傳送商品資料。"],"儲存設定":["Save settings","儲存設定"],"測試連線":["Test connection","測試連線"],"利潤與定價試算":["Profit and pricing calculator","利潤與定價試算"],"每筆已完成訂單的預估值；請自行核對費用、稅務與匯率。沒有預設行情。":["Estimates per completed order. Verify fees, taxes and exchange rates yourself. No default market values are assumed.","每筆已完成訂單的預估值；請自行核對費用、稅務與匯率。沒有預設行情。"],"成本與費率依據":["Cost and fee reference","成本與費率依據"],"資料確認時間（本地）":["Data confirmation time (local)","資料確認時間（本機）"],"計算利潤與建議售價":["Calculate profit and suggested price","計算利潤與建議售價"],"填入供應商提供的精確模型 ID":["Enter the exact provider model ID","填入供應商提供的精確模型識別碼"],"留白表示保留已保存的 Key":["Leave blank to keep the saved key","留白以保留已儲存的金鑰"],"報價單、費率表或估算依據":["Quotation, fee schedule or estimation reference","報價單、費率表或估算依據"],"檔案不可超過 900 KB":["File must not exceed 900 KB","檔案不可超過 900 KB"],"匯入中…":["Importing…","匯入中…"],"資料格式不正確":["Invalid data format","資料格式不正確"],"匯入拒絕：":["Import rejected: ","匯入拒絕："],"有效觀測：":["Valid observations: ","有效觀測："],"目前沒有符合規則的價格資料":["No price observations meet the criteria","目前沒有符合規則的價格資料"],"未知":["Unknown","未知"],"資料無法取得：":["Unable to retrieve data: ","資料無法取得："],"無符合規則的近期樣本":["No recent samples meet the criteria","無符合規則的近期樣本"],"分析無法取得：":["Unable to retrieve analysis: ","分析無法取得："],"請重新查詢":["Please search again","請重新查詢"],"無有效歷史資料":["No valid historical data","無有效歷史資料"],"查詢失敗：":["Search failed: ","查詢失敗："],"請輸入分群":["Enter a cohort","請輸入分群"],"本地 AI 解讀中…":["AI analysis in progress…","AI 解讀中…"],"AI 文字解讀（未驗證，不影響排名）":["AI analysis (unverified, does not affect rankings)","AI 文字解讀（未驗證，不影響排名）"],"AI 不可用：":["AI unavailable: ","AI 不可用："],"AI 無法取得：":["Unable to retrieve AI analysis: ","AI 無法取得："],"設定有變更；請先儲存，再測試連線。":["Unsaved changes. Save settings before testing the connection.","設定有變更；請先儲存，再測試連線。"],"LM Studio 固定連線 http://127.0.0.1:1234/v1；請先載入模型並啟動 Local Server。":["LM Studio uses http://127.0.0.1:1234/v1. Load a model and start its local server first.","LM Studio 固定連線至 http://127.0.0.1:1234/v1；請先載入模型並啟動本機伺服器。"],"自訂端點必須使用 HTTPS；只有本機 loopback 可使用 HTTP。":["Custom endpoints require HTTPS. HTTP is allowed only on loopback.","自訂端點必須使用 HTTPS；只有本機迴路位址可使用 HTTP。"],"使用供應商官方 HTTPS API。":["Uses the provider’s official HTTPS API.","使用供應商官方 HTTPS API。"],"API Key 已保存於作業系統憑證管理員。":["API key saved in the OS credential manager.","API 金鑰已儲存於作業系統憑證管理員。"],"尚未保存 API Key。":["No API key saved.","尚未儲存 API 金鑰。"],"系統憑證管理員不可用，無法安全保存 API Key。":["OS credential manager unavailable. Cannot safely save the API key.","系統憑證管理員無法使用，無法安全儲存 API 金鑰。"],"本地模型不需要雲端 API Key。":["Local models do not require a cloud API key.","本機模型不需要雲端 API 金鑰。"],"本機操作員授權不可用，設定修改已停用。":["Local operator authorization unavailable. Settings are read-only.","本機操作員授權不可用，設定修改已停用。"],"讀取設定失敗：":["Unable to load settings: ","讀取設定失敗："],"儲存中…":["Saving…","儲存中…"],"設定儲存失敗":["Unable to save settings","設定儲存失敗"],"設定已儲存。切換模型不會改動選品排名。":["Settings saved. Changing models does not affect product rankings.","設定已儲存。切換模型不會改動選品排名。"],"儲存失敗：":["Save failed: ","儲存失敗："],"請先儲存設定，再測試連線。":["Save settings before testing the connection.","請先儲存設定，再測試連線。"],"測試連線中…（只傳送測試文字）":["Testing connection… (test text only)","測試連線中…（只傳送測試文字）"],"連線測試失敗":["Connection test failed","連線測試失敗"],"連線成功：":["Connection successful: ","連線成功："],"連線失敗：":["Connection failed: ","連線失敗："],"連線測試失敗：":["Connection test failed: ","連線測試失敗："],"計畫售價 TWD":["Planned selling price (TWD)","計畫售價（新台幣）"],"每件進貨 CNY":["Purchase price per item (CNY)","每件進貨價（人民幣）"],"匯率 TWD / CNY":["Exchange rate (TWD/CNY)","匯率（新台幣／人民幣）"],"每件進貨運費 TWD":["Inbound shipping per item (TWD)","每件進貨運費（新台幣）"],"賣家負擔出貨運費 TWD":["Seller-paid outbound shipping (TWD)","賣家負擔出貨運費（新台幣）"],"包材 TWD":["Packaging (TWD)","包材（新台幣）"],"每單固定費用 TWD":["Fixed fee per order (TWD)","每單固定費用（新台幣）"],"每單廣告成本 TWD":["Advertising cost per order (TWD)","每單廣告成本（新台幣）"],"每單退貨損耗預留 TWD":["Return-loss reserve per order (TWD)","每單退貨損耗預留（新台幣）"],"其他每單成本 TWD":["Other cost per order (TWD)","其他每單成本（新台幣）"],"平台抽成 %":["Platform commission %","平台抽成 %"],"金流費 %":["Payment processing fee %","金流費 %"],"按售價計的稅費 %":["Tax on selling price %","按售價計的稅費 %"],"目標淨利率 %":["Target net margin %","目標淨利率 %"],"必填（無費用請填 0）":["Required (enter 0 if no cost)","必填（無費用請填 0）"],"計算中…":["Calculating…","計算中…"],"輸入資料不正確":["Invalid input","輸入資料不正確"],"試算結果（非已驗證市場利潤）":["Estimated result (not verified market profit)","試算結果（非已驗證市場利潤）"],"換算進貨成本（含進貨運費）":["Converted purchase cost (including inbound shipping)","換算進貨成本（含進貨運費）"],"固定成本合計":["Total fixed costs","固定成本合計"],"按售價計的費用":["Selling-price-based fees","按售價計的費用"],"總成本":["Total cost","總成本"],"預估每單淨利":["Estimated net profit per order","預估每單淨利"],"預估淨利率 %":["Estimated net margin %","預估淨利率 %"],"損益平衡售價":["Break-even selling price","損益平衡售價"],"目標淨利率售價":["Selling price at target net margin","目標淨利率售價"],"試算失敗：":["Calculation failed: ","試算失敗："],"model_not_configured":["Model not configured","尚未設定模型"],"model_id_required":["Model ID required","必須填寫模型識別碼"],"api_key_not_configured":["API key not configured","尚未設定 API 金鑰"],"os_credential_store_unavailable":["OS credential store unavailable","系統憑證管理員無法使用"],"no_eligible_candidates":["No eligible candidates","沒有符合條件的候選商品"],"provider_unreachable_or_invalid_response":["Provider unreachable or invalid response","無法連線至供應商或回應格式不正確"],"provider_host_unreachable":["Provider host unreachable","無法連線至供應商主機"],"provider_invalid_response":["Invalid provider response","供應商回應格式不正確"],"provider_response_too_large":["Provider response exceeds size limit","供應商回應超過大小限制"],"valid_https_endpoint_required":["Valid HTTPS endpoint required","必須填寫有效的 HTTPS 端點"],"invalid_endpoint":["Invalid endpoint","端點格式不正確"],"endpoint_must_be_public_https":["Endpoint must use public HTTPS","端點必須使用公開 HTTPS 網址"],"custom_remote_endpoint_requires_https":["Remote custom endpoint requires HTTPS","遠端自訂端點必須使用 HTTPS"],"endpoint_address_not_allowed":["Endpoint address not allowed","不允許此端點位址"],"https_required":["HTTPS required","必須使用 HTTPS"],"invalid_settings":["Invalid settings","設定格式不正確"],"unknown_settings_field":["Unknown settings field","不支援的設定欄位"],"unsupported_provider":["Unsupported provider","不支援的供應商"],"invalid_api_key":["Invalid API key","API 金鑰格式不正確"],"invalid_api_key_action":["Invalid API key action","API 金鑰操作不正確"],"lm_studio_does_not_use_saved_api_key":["LM Studio does not use saved API keys","LM Studio 不使用已儲存的 API 金鑰"],"lm_studio":["LM Studio","LM Studio"],"openai":["OpenAI","OpenAI"],"claude":["Claude","Claude"],"gemini":["Gemini","Gemini"],"openai_compatible":["OpenAI-compatible API","OpenAI 相容 API"],"Select JSON file":["Select JSON file","選擇 JSON 檔案"],"No file selected":["No file selected","尚未選擇檔案"]};</script>
+<script src="./i18n.js"></script>
+<script>window.SelektI18n.localizeStatic(); const ui=(zh,en)=>window.SelektI18n.choose(zh,en); const labelUI=s=>window.SelektI18n.t(s); const errorUI=s=>{const code=String(s??"");const match=/^provider_http_error_(\d{3})$/.exec(code);if(match)return ui("供應商 HTTP 錯誤：","Provider HTTP error: ")+match[1];const translated=labelUI(code);return translated===code?code:translated+" ("+code+")";};</script>
 <script>
 const operatorToken="__OPERATOR_TOKEN__";
+const operatorFile=document.getElementById('operator-file');
+function updateFileName(){document.getElementById('operator-file-name').textContent=operatorFile.files[0]?.name||labelUI('No file selected');}
+operatorFile.addEventListener('change',updateFileName);updateFileName();
 if(operatorToken && /^[a-f0-9]{64}$/.test(operatorToken)){
   document.getElementById('operator-panel').hidden=false;
   const form=document.getElementById('operator-form');
@@ -52,35 +58,35 @@ if(operatorToken && /^[a-f0-9]{64}$/.test(operatorToken)){
     e.preventDefault();
     const out=document.getElementById('operator-status'),button=form.querySelector('button');
     const file=document.getElementById('operator-file').files[0];
-    if(!file||file.size>900000){out.textContent='檔案不可超過 900 KB';return;}
-    button.disabled=true;out.textContent='匯入中…';
+    if(!file||file.size>900000){out.textContent=labelUI("檔案不可超過 900 KB");return;}
+    button.disabled=true;out.textContent=labelUI("匯入中…");
     try{
       const rows=JSON.parse(await file.text());
       const kind=document.getElementById('operator-kind').value;
       const r=await fetch('/api/v1/intelligence/operator/import/'+kind,{method:'POST',headers:{'Content-Type':'application/json','X-Operator-Token':operatorToken},body:JSON.stringify({attested:document.getElementById('operator-attest').checked,rows})});
-      const d=await r.json();if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:'資料格式不正確');
-      out.textContent='成功匯入 '+d.imported+' 筆';form.reset();load();loadMarket();
-    }catch(err){out.textContent='匯入拒絕：'+err.message;}finally{button.disabled=false;}
+      const d=await r.json();if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:labelUI("資料格式不正確"));
+      out.textContent=ui(`成功匯入 ${d.imported} 筆`,`Imported ${d.imported} records`);form.reset();updateFileName();load();loadMarket();
+    }catch(err){out.textContent=labelUI("匯入拒絕：")+errorUI(err.message);}finally{button.disabled=false;}
   });
 }
 const statusEl = document.getElementById('status');
 const rowsEl = document.getElementById('rows');
 async function load() {
   rowsEl.replaceChildren();
-  statusEl.textContent = '讀取中…';
+  statusEl.textContent = labelUI("讀取中…");
   try {
     const response = await fetch('/api/v1/intelligence/snapshots', {cache: 'no-store'});
     if (!response.ok) throw Error('HTTP ' + response.status);
     const result = await response.json();
-    statusEl.textContent = result.total ? '有效觀測：' + result.total + '；顯示：' + result.data.length : '目前沒有符合規則的價格資料';
+    statusEl.textContent = result.total ? ui(`有效觀測：${result.total}；顯示：${result.data.length}`,`Valid observations: ${result.total}; displayed: ${result.data.length}`) : labelUI("目前沒有符合規則的價格資料");
     for (const item of result.data) {
       const tr = document.createElement('tr');
-      for (const value of [item.name + ' / ' + item.product_id, item.price, item.monthly_sales ?? '未知', item.observed_at, item.evidence_id + ' / ' + item.source_url]) {
+      for (const value of [item.name + ' / ' + item.product_id, item.price, item.monthly_sales ?? labelUI("未知"), item.observed_at, item.evidence_id + ' / ' + item.source_url]) {
         const td = document.createElement('td'); td.textContent = String(value); tr.append(td);
       }
       rowsEl.append(tr);
     }
-  } catch (error) { statusEl.textContent = '資料無法取得：' + error.message; }
+  } catch (error) { statusEl.textContent = labelUI("資料無法取得：") + errorUI(error.message); }
 }
 document.getElementById('refresh').addEventListener('click', load);
 load();
@@ -92,54 +98,54 @@ function appendCells(target,values){
 const daysEl=document.getElementById('history-days');
 async function loadMarket(){
   const status=document.getElementById('market-status'),bins=document.getElementById('market-bins'),changes=document.getElementById('market-changes');
-  bins.replaceChildren();changes.replaceChildren();status.textContent='讀取中…';
+  bins.replaceChildren();changes.replaceChildren();status.textContent=labelUI("讀取中…");
   try{
     const r=await fetch('/api/v1/intelligence/market?days='+daysEl.value,{cache:'no-store'});
     if(!r.ok)throw Error('HTTP '+r.status);
     const d=await r.json();
-    status.textContent=d.sample_count?'近 24 小時商品樣本 '+d.sample_count+'；可比較 '+d.comparable_count+'；漲 '+d.up_count+'／跌 '+d.down_count+'／不變 '+d.unchanged_count:'無符合規則的近期樣本';
+    status.textContent=d.sample_count?ui(`近 24 小時商品樣本 ${d.sample_count}；可比較 ${d.comparable_count}；漲 ${d.up_count}／跌 ${d.down_count}／不變 ${d.unchanged_count}`,`24-hour product samples: ${d.sample_count}; comparable: ${d.comparable_count}; up: ${d.up_count} / down: ${d.down_count} / unchanged: ${d.unchanged_count}`):labelUI("無符合規則的近期樣本");
     for(const b of d.distribution)appendCells(bins,[b.label,b.count]);
     for(const c of d.changes)appendCells(changes,[c.name,c.previous_price,c.price,c.change_pct,c.observed_at]);
-  }catch(err){status.textContent='分析無法取得：'+err.message;}
+  }catch(err){status.textContent=labelUI("分析無法取得：")+errorUI(err.message);}
 }
 document.getElementById('market-refresh').addEventListener('click',loadMarket);
-daysEl.addEventListener('change',()=>{document.getElementById('history-rows').replaceChildren();document.getElementById('history-status').textContent='請重新查詢';loadMarket();});
+daysEl.addEventListener('change',()=>{document.getElementById('history-rows').replaceChildren();document.getElementById('history-status').textContent=labelUI("請重新查詢");loadMarket();});
 document.getElementById('history-form').addEventListener('submit',async e=>{
   e.preventDefault();
   const status=document.getElementById('history-status'),rows=document.getElementById('history-rows');
-  rows.replaceChildren();status.textContent='讀取中…';
+  rows.replaceChildren();status.textContent=labelUI("讀取中…");
   try{
     const r=await fetch('/api/v1/intelligence/history?days='+daysEl.value+'&product_id='+encodeURIComponent(document.getElementById('history-id').value.trim()),{cache:'no-store'});
     if(!r.ok)throw Error('HTTP '+r.status);
     const d=await r.json();
-    status.textContent=d.total?'有效歷史觀測 '+d.total+'；顯示 '+d.data.length:'無有效歷史資料';
-    for(const item of d.data)appendCells(rows,[item.observed_at,item.price,item.monthly_sales??'未知',item.evidence_id+' / '+item.source_url]);
-  }catch(err){status.textContent='查詢失敗：'+err.message;}
+    status.textContent=d.total?ui(`有效歷史觀測 ${d.total}；顯示 ${d.data.length}`,`Valid historical observations: ${d.total}; displayed: ${d.data.length}`):labelUI("無有效歷史資料");
+    for(const item of d.data)appendCells(rows,[item.observed_at,item.price,item.monthly_sales??labelUI("未知"),item.evidence_id+' / '+item.source_url]);
+  }catch(err){status.textContent=labelUI("查詢失敗：")+errorUI(err.message);}
 });
 loadMarket();
 const rankCohort=document.getElementById('rank-cohort'),rankRows=document.getElementById('rank-rows'),rankStatus=document.getElementById('rank-status');
 document.getElementById('rank-form').addEventListener('submit',async e=>{
-  e.preventDefault();rankRows.replaceChildren();rankStatus.textContent='讀取中…';
+  e.preventDefault();rankRows.replaceChildren();rankStatus.textContent=labelUI("讀取中…");
   document.getElementById('ai-output').textContent='';
   try{
     const r=await fetch('/api/v1/intelligence/rank?cohort='+encodeURIComponent(rankCohort.value.trim()),{cache:'no-store'});
     if(!r.ok)throw Error('HTTP '+r.status);
     const d=await r.json();
-    rankStatus.textContent=d.total?'合格 '+d.total+'；排除 '+d.excluded:'無足夠證據的候選商品；排除 '+d.excluded;
+    rankStatus.textContent=d.total?ui(`合格 ${d.total}；排除 ${d.excluded}`,`Eligible: ${d.total}; excluded: ${d.excluded}`):ui(`無足夠證據的候選商品；排除 ${d.excluded}`,`No candidates with sufficient evidence; excluded: ${d.excluded}`);
     for(const x of d.data)appendCells(rankRows,[x.rank,x.name,x.score,x.monthly_sales,x.comparable_count,x.margin_pct,x.target_price]);
-  }catch(err){rankStatus.textContent='查詢失敗：'+err.message;}
+  }catch(err){rankStatus.textContent=labelUI("查詢失敗：")+errorUI(err.message);}
 });
 document.getElementById('explain-rank').addEventListener('click',async()=>{
   const s=document.getElementById('ai-status'),o=document.getElementById('ai-output'),b=document.getElementById('explain-rank');
-  o.textContent='';if(!rankCohort.value.trim()){s.textContent='請輸入分群';return;}
-  b.disabled=true;s.textContent='本地 AI 解讀中…';
+  o.textContent='';if(!rankCohort.value.trim()){s.textContent=labelUI("請輸入分群");return;}
+  b.disabled=true;s.textContent=labelUI("本地 AI 解讀中…");
   try{
     const r=await fetch('/api/v1/intelligence/explain?cohort='+encodeURIComponent(rankCohort.value.trim()),{method:'POST',headers:{'Content-Type':'application/json','X-Operator-Token':operatorToken},body:'{}'});
     if(!r.ok)throw Error('HTTP '+r.status);
     const d=await r.json();
-    s.textContent=d.status==='available'?'AI 文字解讀（未驗證，不影響排名）':'AI 不可用：'+d.reason;
+    s.textContent=d.status==='available'?labelUI("AI 文字解讀（未驗證，不影響排名）"):labelUI("AI 不可用：")+errorUI(d.reason);
     o.textContent=d.text??'';
-  }catch(err){s.textContent='AI 無法取得：'+err.message;}finally{b.disabled=false;}
+  }catch(err){s.textContent=labelUI("AI 無法取得：")+errorUI(err.message);}finally{b.disabled=false;}
 });
 
 const aiProvider=document.getElementById('ai-provider');
@@ -151,7 +157,7 @@ let aiSettingsDirty=false;
 function markAiSettingsDirty(){
   aiSettingsDirty=true;
   document.getElementById('ai-test').disabled=true;
-  aiSettingsStatus.textContent='設定有變更；請先儲存，再測試連線。';
+  aiSettingsStatus.textContent=labelUI("設定有變更；請先儲存，再測試連線。");
 }
 function updateAiProviderFields(){
   const local=aiProvider.value==='lm_studio';
@@ -160,9 +166,9 @@ function updateAiProviderFields(){
   document.getElementById('ai-key-row').hidden=local;
   document.getElementById('ai-key-clear-row').hidden=local;
   document.getElementById('ai-provider-note').textContent=local
-    ?'LM Studio 固定連線 http://127.0.0.1:1234/v1；請先載入模型並啟動 Local Server。'
-    :custom?'自訂端點必須使用 HTTPS；只有本機 loopback 可使用 HTTP。'
-    :'使用供應商官方 HTTPS API。';
+    ?labelUI("LM Studio 固定連線 http://127.0.0.1:1234/v1；請先載入模型並啟動 Local Server。")
+    :custom?labelUI("自訂端點必須使用 HTTPS；只有本機 loopback 可使用 HTTP。")
+    :labelUI("使用供應商官方 HTTPS API。");
 }
 aiProvider.addEventListener('change',()=>{
   aiKey.value='';document.getElementById('ai-clear-key').checked=false;
@@ -185,15 +191,15 @@ async function loadAiSettings(){
     aiSettingsDirty=false;
     document.getElementById('ai-test').disabled=!operatorToken;
     document.getElementById('ai-key-status').textContent=d.api_key_required
-      ?d.api_key_configured?'API Key 已保存於作業系統憑證管理員。'
-       :d.credential_store_available?'尚未保存 API Key。':'系統憑證管理員不可用，無法安全保存 API Key。'
-      :'本地模型不需要雲端 API Key。';
+      ?d.api_key_configured?labelUI("API Key 已保存於作業系統憑證管理員。")
+       :d.credential_store_available?labelUI("尚未保存 API Key。"):labelUI("系統憑證管理員不可用，無法安全保存 API Key。")
+      :labelUI("本地模型不需要雲端 API Key。");
     if(!operatorToken){
-      aiSettingsStatus.textContent='本機操作員授權不可用，設定修改已停用。';
+      aiSettingsStatus.textContent=labelUI("本機操作員授權不可用，設定修改已停用。");
       document.querySelector('#ai-settings-form button[type=submit]').disabled=true;
       document.getElementById('ai-test').disabled=true;
     }
-  }catch(err){aiSettingsStatus.textContent='讀取設定失敗：'+err.message;}
+  }catch(err){aiSettingsStatus.textContent=labelUI("讀取設定失敗：")+errorUI(err.message);}
 }
 document.getElementById('ai-settings-form').addEventListener('submit',async e=>{
   e.preventDefault();
@@ -202,64 +208,64 @@ document.getElementById('ai-settings-form').addEventListener('submit',async e=>{
     clear_api_key:document.getElementById('ai-clear-key').checked};
   if(aiProvider.value==='openai_compatible')payload.endpoint=aiEndpoint.value.trim();
   if(aiProvider.value!=='lm_studio'&&aiKey.value)payload.api_key=aiKey.value;
-  button.disabled=true;aiSettingsStatus.textContent='儲存中…';
+  button.disabled=true;aiSettingsStatus.textContent=labelUI("儲存中…");
   try{
     const r=await fetch('/api/v1/intelligence/ai/settings',{method:'PUT',
       headers:{'Content-Type':'application/json','X-Operator-Token':operatorToken},
       body:JSON.stringify(payload)});
     const d=await r.json();
-    if(!r.ok)throw Error(d.detail||'設定儲存失敗');
+    if(!r.ok)throw Error(d.detail||labelUI("設定儲存失敗"));
     aiKey.value='';document.getElementById('ai-clear-key').checked=false;
     document.getElementById('ai-key-status').textContent=d.api_key_required
-      ?d.api_key_configured?'API Key 已保存於作業系統憑證管理員。':'尚未保存 API Key。'
-      :'本地模型不需要雲端 API Key。';
+      ?d.api_key_configured?labelUI("API Key 已保存於作業系統憑證管理員。"):labelUI("尚未保存 API Key。")
+      :labelUI("本地模型不需要雲端 API Key。");
     aiSettingsDirty=false;
     document.getElementById('ai-test').disabled=!operatorToken;
-    aiSettingsStatus.textContent='設定已儲存。切換模型不會改動選品排名。';
-  }catch(err){aiSettingsStatus.textContent='儲存失敗：'+err.message;}
+    aiSettingsStatus.textContent=labelUI("設定已儲存。切換模型不會改動選品排名。");
+  }catch(err){aiSettingsStatus.textContent=labelUI("儲存失敗：")+errorUI(err.message);}
   finally{button.disabled=false;}
 });
 document.getElementById('ai-test').addEventListener('click',async()=>{
-  if(aiSettingsDirty){aiSettingsStatus.textContent='請先儲存設定，再測試連線。';return;}
+  if(aiSettingsDirty){aiSettingsStatus.textContent=labelUI("請先儲存設定，再測試連線。");return;}
   const button=document.getElementById('ai-test');
-  button.disabled=true;aiSettingsStatus.textContent='測試連線中…（只傳送測試文字）';
+  button.disabled=true;aiSettingsStatus.textContent=labelUI("測試連線中…（只傳送測試文字）");
   try{
     const r=await fetch('/api/v1/intelligence/ai/test',{method:'POST',
       headers:{'Content-Type':'application/json','X-Operator-Token':operatorToken},body:'{}'});
     const d=await r.json();
-    if(!r.ok)throw Error(d.detail||'連線測試失敗');
+    if(!r.ok)throw Error(d.detail||labelUI("連線測試失敗"));
     aiSettingsStatus.textContent=d.status==='available'
-      ?'連線成功：'+d.provider+' / '+d.model
-      :'連線失敗：'+d.reason;
-  }catch(err){aiSettingsStatus.textContent='連線測試失敗：'+err.message;}
+      ?labelUI("連線成功：")+labelUI(d.provider)+' / '+d.model
+      :labelUI("連線失敗：")+errorUI(d.reason);
+  }catch(err){aiSettingsStatus.textContent=labelUI("連線測試失敗：")+errorUI(err.message);}
   finally{button.disabled=false;}
 });
 updateAiProviderFields();loadAiSettings();
 const inputs = [
-  ['sale_price','計畫售價 TWD'],['purchase_price_cny','每件進貨 CNY'],['fx_twd_per_cny','匯率 TWD / CNY'],
-  ['inbound_shipping','每件進貨運費 TWD'],['outbound_shipping','賣家負擔出貨運費 TWD'],['packaging','包材 TWD'],
-  ['fixed_order_fee','每單固定費用 TWD'],['ad_cost','每單廣告成本 TWD'],['return_reserve','每單退貨損耗預留 TWD'],
-  ['other_cost','其他每單成本 TWD'],['platform_fee_pct','平台抽成 %'],['payment_fee_pct','金流費 %'],
-  ['tax_pct','按售價計的稅費 %'],['target_margin_pct','目標淨利率 %']
+  ['sale_price',labelUI("計畫售價 TWD")],['purchase_price_cny',labelUI("每件進貨 CNY")],['fx_twd_per_cny',labelUI("匯率 TWD / CNY")],
+  ['inbound_shipping',labelUI("每件進貨運費 TWD")],['outbound_shipping',labelUI("賣家負擔出貨運費 TWD")],['packaging',labelUI("包材 TWD")],
+  ['fixed_order_fee',labelUI("每單固定費用 TWD")],['ad_cost',labelUI("每單廣告成本 TWD")],['return_reserve',labelUI("每單退貨損耗預留 TWD")],
+  ['other_cost',labelUI("其他每單成本 TWD")],['platform_fee_pct',labelUI("平台抽成 %")],['payment_fee_pct',labelUI("金流費 %")],
+  ['tax_pct',labelUI("按售價計的稅費 %")],['target_margin_pct',labelUI("目標淨利率 %")]
 ];
 const quoteFields=document.getElementById('quote-fields');
 for(const [key,label] of inputs){
-  const l=document.createElement('label');l.textContent=label+' ';
+  const l=document.createElement('label');l.textContent=labelUI(label)+' ';
   const input=document.createElement('input');input.name=key;input.required=true;
-  input.type='text';input.inputMode='decimal';input.placeholder='必填（無費用請填 0）';l.append(input);quoteFields.append(l);
+  input.type='text';input.inputMode='decimal';input.placeholder=labelUI("必填（無費用請填 0）");l.append(input);quoteFields.append(l);
 }
 const quoteForm=document.getElementById('quote-form'), quoteStatus=document.getElementById('quote-status'), quoteResult=document.getElementById('quote-result');
 quoteForm.addEventListener('submit',async e=>{
-  e.preventDefault();quoteResult.replaceChildren();quoteStatus.textContent='計算中…';
+  e.preventDefault();quoteResult.replaceChildren();quoteStatus.textContent=labelUI("計算中…");
   try{
     const body=Object.fromEntries(new FormData(quoteForm));
     body.cost_as_of=new Date(body.cost_as_of).toISOString();
     const r=await fetch('/api/v1/intelligence/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    const d=await r.json();if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:'輸入資料不正確');
-    quoteStatus.textContent='試算結果（非已驗證市場利潤）';
-    for(const [key,label] of [['landed_purchase_cost','換算進貨成本（含進貨運費）'],['fixed_cost','固定成本合計'],['variable_fees','按售價計的費用'],['total_cost','總成本'],['net_profit','預估每單淨利'],['margin_pct','預估淨利率 %'],['break_even_price','損益平衡售價'],['target_price','目標淨利率售價']]){
-      const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=d[key];quoteResult.append(dt,dd);
+    const d=await r.json();if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:labelUI("輸入資料不正確"));
+    quoteStatus.textContent=labelUI("試算結果（非已驗證市場利潤）");
+    for(const [key,label] of [['landed_purchase_cost',labelUI("換算進貨成本（含進貨運費）")],['fixed_cost',labelUI("固定成本合計")],['variable_fees',labelUI("按售價計的費用")],['total_cost',labelUI("總成本")],['net_profit',labelUI("預估每單淨利")],['margin_pct',labelUI("預估淨利率 %")],['break_even_price',labelUI("損益平衡售價")],['target_price',labelUI("目標淨利率售價")]]){
+      const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=labelUI(label);dd.textContent=d[key];quoteResult.append(dt,dd);
     }
-  }catch(err){quoteStatus.textContent='試算失敗：'+err.message;}
+  }catch(err){quoteStatus.textContent=labelUI("試算失敗：")+errorUI(err.message);}
 });
-</script><script src="./i18n.js" defer></script></html>
+</script></html>
