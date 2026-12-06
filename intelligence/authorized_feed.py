@@ -1,8 +1,10 @@
 """One explicitly authorized HTTPS normalized feed refresh, via local CLI only."""
 import argparse
 from datetime import datetime, timezone
+import ipaddress
 import json
 import os
+import re
 from pathlib import Path
 import sqlite3
 from urllib.parse import urlsplit
@@ -22,17 +24,63 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def validate_endpoint(endpoint):
-    url = urlsplit(endpoint)
+HOST_LABEL_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
+
+
+def _normalize_feed_hostname(host):
+    if not isinstance(host, str) or not host or "*" in host:
+        raise ValueError("invalid feed hostname")
+    try:
+        ascii_host = host.encode("idna").decode("ascii").lower()
+        ipaddress.ip_address(ascii_host)
+    except ValueError:
+        pass
+    except UnicodeError as exc:
+        raise ValueError("invalid feed hostname") from exc
+    else:
+        raise ValueError("feed allowlist must use DNS hostnames, not IP addresses")
+    labels = ascii_host.split(".")
+    if (len(ascii_host) > 253 or len(labels) < 2
+            or any(not label or len(label) > 63 or not HOST_LABEL_RE.fullmatch(label)
+                   for label in labels)):
+        raise ValueError("invalid feed hostname")
+    return ascii_host
+
+
+def _configured_feed_hosts(allowed_hosts=None):
+    if allowed_hosts is None:
+        configured = os.environ.get("SHOPEE_FEED_ALLOWED_HOSTS", "")
+        hosts = configured.split(",") if configured.strip() else []
+    elif isinstance(allowed_hosts, str):
+        hosts = allowed_hosts.split(",")
+    else:
+        hosts = list(allowed_hosts)
+    if not hosts:
+        raise ValueError("SHOPEE_FEED_ALLOWED_HOSTS allowlist required")
+    return {_normalize_feed_hostname(host.strip()) if isinstance(host, str)
+            else _normalize_feed_hostname(host) for host in hosts}
+
+
+def validate_endpoint(endpoint, *, allowed_hosts=None):
+    if not isinstance(endpoint, str):
+        raise ValueError("HTTPS endpoint required")
+    try:
+        url = urlsplit(endpoint)
+        port = url.port
+    except ValueError as exc:
+        raise ValueError("invalid HTTPS endpoint") from exc
     if (url.scheme != "https" or not url.hostname or url.username is not None
             or url.password is not None or url.fragment or url.query
-            or any(ord(c) < 33 for c in endpoint)):
-        raise ValueError("HTTPS endpoint required without embedded credentials, query or fragment")
+            or port not in (None, 443) or any(ord(c) < 33 for c in endpoint)):
+        raise ValueError("HTTPS endpoint required without credentials, query, fragment or custom port")
+    host = _normalize_feed_hostname(url.hostname)
+    if host not in _configured_feed_hosts(allowed_hosts):
+        raise ValueError("feed host is not allowlisted")
     return endpoint
 
 
-def fetch_feed(endpoint, *, token=""):
-    endpoint = validate_endpoint(endpoint)
+def fetch_feed(endpoint, *, token="", allowed_hosts=None):
+    endpoint = validate_endpoint(endpoint, allowed_hosts=allowed_hosts)
     headers = {"Accept": "application/json", "User-Agent": "ShopeeIntelligence/1"}
     if token:
         headers["Authorization"] = "Bearer " + token
