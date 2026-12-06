@@ -1,10 +1,13 @@
 from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import sqlite3
 import unittest
+from threading import Thread
+from urllib.error import HTTPError
 from unittest.mock import patch
 
-from intelligence.authorized_feed import import_feed, fetch_feed, validate_endpoint
+from intelligence.authorized_feed import NoRedirect, import_feed, fetch_feed, validate_endpoint
 from intelligence.snapshot_store import latest_prices
 
 
@@ -71,11 +74,93 @@ class FeedTests(unittest.TestCase):
         self.assertEqual(latest_prices(self.conn,now=self.now)["total"],1)
 
     def test_endpoint(self):
+        allowed = {"example.invalid"}
         for endpoint in ("http://example.invalid/feed","https://a:b@example.invalid/",
-                         "https://example.invalid/?token=x","https://example.invalid/#secret"):
+                         "https://example.invalid/?token=x","https://example.invalid/#secret",
+                         "https://example.invalid:8443/feed"):
             with self.subTest(endpoint=endpoint), self.assertRaises(ValueError):
-                validate_endpoint(endpoint)
-        self.assertEqual(validate_endpoint("https://example.invalid/feed"),"https://example.invalid/feed")
+                validate_endpoint(endpoint, allowed_hosts=allowed)
+        self.assertEqual(
+            validate_endpoint("https://EXAMPLE.INVALID/feed", allowed_hosts={"EXAMPLE.INVALID"}),
+            "https://EXAMPLE.INVALID/feed",
+        )
+        for hosts in ({"*.invalid"}, {"example.invalid.evil"}, {"evil-example.invalid"},
+                      {"https://example.invalid"}, {"example.invalid:443"}, {"127.0.0.1"}):
+            with self.subTest(hosts=hosts), self.assertRaises(ValueError):
+                validate_endpoint("https://example.invalid/feed", allowed_hosts=hosts)
+        with patch.dict("os.environ", {"SHOPEE_FEED_ALLOWED_HOSTS": ""}):
+            with self.assertRaises(ValueError):
+                validate_endpoint("https://example.invalid/feed")
+        with patch.dict("os.environ", {
+            "SHOPEE_FEED_ALLOWED_HOSTS": "provider.invalid, example.invalid"
+        }):
+            self.assertEqual(
+                validate_endpoint("https://example.invalid/feed"),
+                "https://example.invalid/feed",
+            )
+
+    @patch("intelligence.authorized_feed.urllib.request.build_opener")
+    def test_unapproved_host_rejected_before_request_or_token_use(self, mock):
+        with self.assertRaisesRegex(ValueError, "not allowlisted"):
+            fetch_feed(
+                "https://attacker.invalid/collect",
+                token="must-not-leak",
+                allowed_hosts={"provider.invalid"},
+            )
+        mock.assert_not_called()
+
+    def test_redirect_does_not_forward_bearer_token(self):
+        target_authorization = []
+
+        class TargetHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                target_authorization.append(self.headers.get("Authorization"))
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"schema_version":1,"rows":[]}')
+
+            def log_message(self, *_args):
+                pass
+
+        target = ThreadingHTTPServer(("127.0.0.1", 0), TargetHandler)
+        target_thread = Thread(target.serve_forever, daemon=True)
+        target_thread.start()
+
+        class RedirectHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header(
+                    "Location",
+                    "http://127.0.0.1:%d/collect" % target.server_port,
+                )
+                self.end_headers()
+
+            def log_message(self, *_args):
+                pass
+
+        redirect = ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
+        redirect_thread = Thread(redirect.serve_forever, daemon=True)
+        redirect_thread.start()
+        try:
+            with patch("intelligence.authorized_feed.validate_endpoint",
+                       side_effect=lambda endpoint, **_kwargs: endpoint):
+                with self.assertRaises(HTTPError):
+                    fetch_feed(
+                        "http://127.0.0.1:%d/feed" % redirect.server_port,
+                        token="must-not-leak",
+                    )
+            self.assertEqual(target_authorization, [])
+            self.assertIsNone(NoRedirect().redirect_request(
+                None, None, 302, "Found", {}, "https://attacker.invalid/collect"
+            ))
+        finally:
+            redirect.shutdown()
+            target.shutdown()
+            redirect.server_close()
+            target.server_close()
+            redirect_thread.join(timeout=2)
+            target_thread.join(timeout=2)
 
     @patch("intelligence.authorized_feed.urllib.request.build_opener")
     def test_fetch_contract(self, mock):
@@ -83,7 +168,14 @@ class FeedTests(unittest.TestCase):
         response.status=200
         response.headers.get_content_type.return_value="application/json"
         response.read.return_value=json.dumps({"schema_version":1,"rows":[self.row]}).encode()
-        self.assertEqual(fetch_feed("https://example.invalid/feed",token="fixture")["rows"],[self.row])
+        self.assertEqual(
+            fetch_feed("https://example.invalid/feed", token="fixture",
+                       allowed_hosts={"example.invalid"})["rows"],
+            [self.row],
+        )
         req=mock.return_value.open.call_args.args[0]
         self.assertEqual(req.get_header("Authorization"),"Bearer fixture")
         self.assertEqual(req.get_method(),"GET")
+        handlers = mock.call_args.args
+        self.assertEqual(len(handlers), 2)
+        self.assertIsInstance(handlers[1], NoRedirect)
