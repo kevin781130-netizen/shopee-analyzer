@@ -9,13 +9,18 @@ from fastapi import HTTPException
 
 MAX_BODY = 1024 * 1024
 TOKEN_RE = re.compile(r"[a-f0-9]{64}\Z")
-HOST_RE = re.compile(r"(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?\Z")
+HOST_RE = re.compile(r"(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?\Z", re.IGNORECASE)
+
+
+def is_local_host_header(host):
+    """Accept only explicit loopback hostnames; reject DNS-rebinding host headers."""
+    return isinstance(host, str) and bool(HOST_RE.fullmatch(host))
 
 
 def _local(request):
     try:
         return (request.client is not None and ipaddress.ip_address(request.client.host).is_loopback
-                and bool(HOST_RE.fullmatch(request.headers.get("host", ""))))
+                and is_local_host_header(request.headers.get("host", "")))
     except ValueError:
         return False
 
