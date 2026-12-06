@@ -18,7 +18,8 @@ from intelligence.selection import init_profiles, rank_products, import_profiles
 from intelligence.pricing import calculate_quote
 from intelligence.price_history import product_history, market_summary
 from intelligence.local_ai import explain_rank
-from intelligence.operator_import import (is_local_host_header, require_local_operator,
+from intelligence.operator_import import (is_local_host_header, is_loopback_client,
+                                              require_local_operator,
                                               read_import_payload, operator_page_token)
 from intelligence.import_manual import import_manual
 import license as _lic
@@ -41,10 +42,11 @@ async def _license_guard(request: Request, call_next):
 
 @app.middleware("http")
 async def _loopback_host_guard(request: Request, call_next):
-    """Reject DNS-rebinding Host headers on every route, including read-only APIs."""
-    if not is_local_host_header(request.headers.get("host", "")):
+    """Require a loopback TCP peer and reject DNS-rebinding Host headers."""
+    if (not is_loopback_client(request)
+            or not is_local_host_header(request.headers.get("host", ""))):
         return JSONResponse(
-            {"error": "invalid_host", "message": "Only localhost/127.0.0.1 requests are accepted"},
+            {"error": "local_only", "message": "Only loopback clients with localhost/127.0.0.1 Host are accepted"},
             status_code=400,
         )
     return await call_next(request)
