@@ -1285,7 +1285,7 @@ function renderScatterChart(rows){
 
 function renderSpiderChart(id, labels, demand, competition){
   mkChart(id,'radar',
-    labels,
+    labels.map(labelUI),
     [
       {label:labelUI("需求"),data:demand,borderColor:eColor(1),backgroundColor:eColor(.15),borderWidth:2,pointRadius:3},
       {label:labelUI("競爭"),data:competition,borderColor:amColor(1),backgroundColor:amColor(.1),borderWidth:2,pointRadius:3}
@@ -1433,7 +1433,7 @@ function selectCat(i){
 
 function renderRadarBar(bar){
   mkChart('c-radar-bar','bar',
-    bar.labels,
+    bar.labels.map(labelUI),
     [
       {label:labelUI("綜合評分"),data:bar.score_total,backgroundColor:eColor(.7),borderRadius:5,borderWidth:0},
       {label:labelUI("競爭密度"),data:bar.competition,backgroundColor:amColor(.6),borderRadius:5,borderWidth:0},
@@ -1988,7 +1988,7 @@ function mkChart(id, type, labels, datasets, scales, legend, radarScales, toolti
   if(charts[id]) charts[id].destroy();
   charts[id] = new Chart(ctx,{
     type,
-    data:{labels: labels ? labels.map(v=>typeof v==="string"?labelUI(v):v) : labels,datasets},
+    data:{labels,datasets},
     options:{
       responsive:true,maintainAspectRatio:false,
       plugins:{

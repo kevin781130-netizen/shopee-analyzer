@@ -123,6 +123,15 @@ class BrowserUITests(unittest.TestCase):
                             page.locator("#quote-form button[type=submit]").click()
                             expect(page.locator("#quote-status")).to_contain_text("試算結果")
                             expect(page.locator("#quote-result dd").nth(4)).to_have_text("90.00")
+                            page.locator('input[name="sale_price"]').fill("invalid")
+                            page.locator("#quote-form button[type=submit]").click()
+                            expect(page.locator("#quote-status")).to_contain_text("必須輸入十進位數字")
+                            page.locator('input[name="sale_price"]').fill("200")
+                            page.locator('input[name="platform_fee_pct"]').fill("90")
+                            page.locator("#quote-form button[type=submit]").click()
+                            expect(page.locator("#quote-status")).to_contain_text("百分比費用與目標淨利率合計必須低於 100%")
+                            page.locator('input[name="platform_fee_pct"]').fill("10")
+
     
                             profile_quote = dict(quote_values)
                             profile_quote.update(
