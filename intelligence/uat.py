@@ -48,7 +48,8 @@ def main():
     folder.mkdir(parents=True, exist_ok=False)
     # Disable external integrations and isolate all DB defaults during automated acceptance.
     env = {k:v for k,v in os.environ.items() if k not in (
-        "NEXSCOPE_API_KEY","SHOPEE_FEED_TOKEN","SHOPEE_LMSTUDIO_TOKEN","SHOPEE_OPERATOR_TOKEN")}
+        "NEXSCOPE_API_KEY","SHOPEE_FEED_TOKEN","SHOPEE_FEED_ALLOWED_HOSTS",
+        "SHOPEE_LMSTUDIO_TOKEN","SHOPEE_OPERATOR_TOKEN")}
     env.update(SELEKT_LICENSE_SECRET="", SHOPEE_LMSTUDIO_MODEL="", PYTHONUTF8="1")
     report = {"commit":git_value(["rev-parse","HEAD"]),
               "branch":git_value(["branch","--show-current"]),
