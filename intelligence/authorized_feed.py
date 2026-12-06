@@ -32,11 +32,12 @@ def _normalize_feed_hostname(host):
         raise ValueError("invalid feed hostname")
     try:
         ascii_host = host.encode("idna").decode("ascii").lower()
+    except UnicodeError as exc:
+        raise ValueError("invalid feed hostname") from exc
+    try:
         ipaddress.ip_address(ascii_host)
     except ValueError:
         pass
-    except UnicodeError as exc:
-        raise ValueError("invalid feed hostname") from exc
     else:
         raise ValueError("feed allowlist must use DNS hostnames, not IP addresses")
     labels = ascii_host.split(".")
