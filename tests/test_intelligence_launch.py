@@ -87,7 +87,7 @@ class LaunchSmokeTests(unittest.TestCase):
                 rank=get("/api/v1/intelligence/rank?cohort=smoke")
                 self.assertEqual(rank["total"],1)
                 self.assertEqual(rank["data"][0]["product_id"],"smoke")
-                self.assertEqual(post("/api/v1/intelligence/explain?cohort=smoke",{})["reason"],"model_not_configured")
+                self.assertEqual(post("/api/v1/intelligence/explain?cohort=smoke",{},token)["reason"],"model_not_configured")
             finally:
                 # Stop only this test's process tree; no broad process-name matching.
                 if proc.poll() is None:

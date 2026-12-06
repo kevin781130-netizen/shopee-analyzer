@@ -13,7 +13,7 @@
 1. 啟動後展開「匯入已審查的資料」，選取商品觀測 JSON，確認證據與使用權限，再匯入。
 2. 查看價格、歷史、樣本分布與漲跌。
 3. 使用成本試算表，或匯入已審查成本與競品分群 JSON，查詢分群 TOP 20。
-4. 可選：啟動 LM Studio 本地服務 127.0.0.1:1234；設定環境變數 SHOPEE_LMSTUDIO_MODEL（精確模型 ID），可選 SHOPEE_LMSTUDIO_TOKEN，然後重啟本工具。
+4. 在「AI 引擎設定」選擇 LM Studio、OpenAI、Claude、Gemini 或 OpenAI 相容 API，輸入精確 Model ID，儲存後可測試連線。LM Studio 預設連線 127.0.0.1:1234；雲端 API Key 存入作業系統憑證管理員（Windows Credential Manager / macOS Keychain / Linux Secret Service），不回傳瀏覽器、不寫入 SQLite。自訂遠端端點只接受 HTTPS；HTTP 僅允許 loopback。切換不會自動備援或把資料送到其他供應商。
 
 ## JSON 匯入格式
 商品觀測：陣列，每筆包含 product_id（穩定店鋪+商品+規格識別）、name、price（十進位字串 TWD）、source_url（HTTPS）、evidence_id、observed_at（ISO 8601 含時區）、sales_period（30d / lifetime / unknown）、sales（非負整數；unknown 填 null）。禁止用累計銷量代替月銷量。觀測需在 24 小時內。

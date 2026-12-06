@@ -22,7 +22,7 @@ class BackendTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.db = Path(temp.name) / "test.db"
-        env = patch.dict(os.environ, {"SELEKT_DB_PATH": str(self.db), "SELEKT_LICENSE_SECRET": ""})
+        env = patch.dict(os.environ, {"SELEKT_DB_PATH": str(self.db), "SELEKT_LICENSE_SECRET": "", "SHOPEE_OPERATOR_TOKEN": "a" * 64})
         env.start()
         self.addCleanup(env.stop)
         sys.path.insert(0, str(FRONTEND))
@@ -36,7 +36,7 @@ class BackendTests(unittest.TestCase):
     def test_no_seed_legacy_block_and_no_public_write(self):
         with closing(sqlite3.connect(self.db)) as conn:
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-            self.assertEqual(tables, {"intelligence_snapshots", "intelligence_profiles"})
+            self.assertEqual(tables, {"intelligence_snapshots", "intelligence_profiles", "intelligence_ai_settings"})
         self.assertEqual(self.client.get("/api/v1/intelligence/snapshots").json()["total"], 0)
         for path in ("products", "dashboard/summary", "radar/categories", "trend/ranking",
                      "competitors/list", "profit/exchange_rate"):
@@ -129,12 +129,50 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/v1/intelligence/history", params={"product_id":"fixture"}).json()["total"], 1)
         self.assertEqual(self.client.get("/api/v1/trend/series").status_code, 503)
 
+    def test_ai_settings_persist_without_exposing_api_key(self):
+        headers = {"Origin": "http://127.0.0.1:8002", "X-Operator-Token": "a" * 64}
+        payload = {"provider": "openai", "model": "gpt-test",
+                   "api_key": "sk-test-secret", "clear_api_key": False}
+        denied = self.client.put("/api/v1/intelligence/ai/settings", json=payload)
+        self.assertEqual(denied.status_code, 403)
+
+        with patch("intelligence.ai_provider._store_secret") as store:
+            with patch("intelligence.ai_provider._read_secret", return_value="sk-test-secret"):
+                saved = self.client.put("/api/v1/intelligence/ai/settings",
+                                        json=payload, headers=headers)
+                self.assertEqual(saved.status_code, 200)
+                self.assertTrue(saved.json()["api_key_configured"])
+                self.assertNotIn("sk-test-secret", saved.text)
+                store.assert_called_once()
+                current = self.client.get("/api/v1/intelligence/ai/settings")
+                self.assertEqual(current.status_code, 200)
+                self.assertEqual(current.json()["provider"], "openai")
+                self.assertEqual(current.json()["model"], "gpt-test")
+                self.assertNotIn("api_key", current.json())
+
+        with sqlite3.connect(self.db) as conn:
+            stored = conn.execute(
+                "SELECT provider, model, endpoint FROM intelligence_ai_settings"
+            ).fetchone()
+        self.assertEqual(stored[:2], ("openai", "gpt-test"))
+        self.assertNotIn("sk-test-secret", repr(stored))
+
+        with patch.object(self.module, "test_provider_connection",
+                          return_value={"status": "available", "provider": "openai",
+                                        "model": "gpt-test"}):
+            tested = self.client.post("/api/v1/intelligence/ai/test",
+                                      json={}, headers=headers)
+        self.assertEqual(tested.status_code, 200)
+        self.assertEqual(tested.json()["status"], "available")
+
     def test_rank_and_ai_endpoints(self):
         r = self.client.get("/api/v1/intelligence/rank", params={"cohort":"test"})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["total"], 0)
-        with patch.dict(os.environ, {"SHOPEE_LMSTUDIO_MODEL":""}):
-            r = self.client.post("/api/v1/intelligence/explain", params={"cohort":"test"})
+        headers = {"Origin": "http://127.0.0.1:8002", "X-Operator-Token": "a" * 64}
+        with patch.dict(os.environ, {"SHOPEE_LMSTUDIO_MODEL": ""}):
+            r = self.client.post("/api/v1/intelligence/explain", params={"cohort":"test"},
+                                 json={}, headers=headers)
         self.assertEqual(r.json()["reason"], "model_not_configured")
         self.assertEqual(self.client.post("/api/v1/intelligence/profiles", json={}).status_code, 503)
 

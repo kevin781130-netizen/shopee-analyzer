@@ -17,7 +17,9 @@ from intelligence.snapshot_store import init_snapshot_table, latest_prices
 from intelligence.selection import init_profiles, rank_products, import_profiles
 from intelligence.pricing import calculate_quote
 from intelligence.price_history import product_history, market_summary
-from intelligence.local_ai import explain_rank
+from intelligence.ai_provider import (AISettingsError, explain_rank, get_ai_settings,
+                                      init_ai_settings, save_ai_settings,
+                                      test_provider_connection)
 from intelligence.operator_import import (is_local_host_header, is_loopback_client,
                                               require_local_operator,
                                               read_import_payload, operator_page_token)
@@ -70,6 +72,7 @@ def init_db():
     with get_conn() as conn:
         init_snapshot_table(conn)
         init_profiles(conn)
+        init_ai_settings(conn)
 
 
 init_db()
@@ -147,13 +150,40 @@ def intelligence_rank(cohort: str = Query(..., min_length=1, max_length=100),
         return rank_products(conn, cohort=cohort.strip(), now=datetime.now(timezone.utc), limit=limit)
 
 
+@app.get("/api/v1/intelligence/ai/settings")
+def intelligence_ai_settings():
+    with get_conn() as conn:
+        return get_ai_settings(conn)
+
+
+@app.put("/api/v1/intelligence/ai/settings")
+def intelligence_ai_settings_update(request: Request, body: dict):
+    require_local_operator(request)
+    try:
+        with get_conn() as conn:
+            return save_ai_settings(conn, body)
+    except AISettingsError as exc:
+        raise HTTPException(exc.status_code, exc.code) from exc
+
+
+@app.post("/api/v1/intelligence/ai/test")
+def intelligence_ai_test(request: Request, body: dict):
+    require_local_operator(request)
+    with get_conn() as conn:
+        settings = get_ai_settings(conn)
+    return test_provider_connection(settings)
+
+
 @app.post("/api/v1/intelligence/explain")
-def intelligence_explain(cohort: str = Query(..., min_length=1, max_length=100)):
+def intelligence_explain(request: Request, body: dict,
+                          cohort: str = Query(..., min_length=1, max_length=100)):
+    require_local_operator(request)
     if not cohort.strip():
         raise HTTPException(422, "cohort required")
     with get_conn() as conn:
         ranked = rank_products(conn, cohort=cohort.strip(), now=datetime.now(timezone.utc), limit=10)
-    return explain_rank(ranked)
+        settings = get_ai_settings(conn)
+    return explain_rank(ranked, settings)
 
 @app.post("/api/v1/intelligence/operator/import/{kind}")
 async def intelligence_operator_import(kind: Literal["snapshots", "profiles"], request: Request):

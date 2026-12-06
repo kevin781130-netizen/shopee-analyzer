@@ -160,7 +160,15 @@ class BrowserUITests(unittest.TestCase):
                                 "AI 不可用：model_not_configured"
                             )
                             page.wait_for_load_state("networkidle")
-    
+
+                            page.locator("#ai-settings-panel summary").click()
+                            expect(page.locator("#ai-provider")).to_have_value("lm_studio")
+                            page.locator("#ai-model").fill("browser-fixture-model")
+                            page.locator("#ai-settings-form button[type=submit]").click()
+                            expect(page.locator("#ai-settings-status")).to_contain_text("設定已儲存")
+                            page.reload(wait_until="networkidle")
+                            expect(page.locator("#ai-model")).to_have_value("browser-fixture-model")
+
                             self.assertEqual(external_requests, [], "UI must not contact external hosts")
                             self.assertEqual(page_errors, [], "uncaught browser JavaScript exceptions")
                             self.assertEqual(console_errors, [], "browser console errors")
