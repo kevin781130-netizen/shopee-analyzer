@@ -17,12 +17,18 @@ def is_local_host_header(host):
     return isinstance(host, str) and bool(HOST_RE.fullmatch(host))
 
 
-def _local(request):
+def is_loopback_client(request):
+    """Require the actual TCP peer to be loopback, independent of Host headers."""
     try:
-        return (request.client is not None and ipaddress.ip_address(request.client.host).is_loopback
-                and is_local_host_header(request.headers.get("host", "")))
-    except ValueError:
+        return (request.client is not None
+                and ipaddress.ip_address(request.client.host).is_loopback)
+    except (AttributeError, TypeError, ValueError):
         return False
+
+
+def _local(request):
+    return (is_loopback_client(request)
+            and is_local_host_header(request.headers.get("host", "")))
 
 
 def operator_page_token(request):
