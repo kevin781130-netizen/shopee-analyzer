@@ -25,13 +25,13 @@ def working_tree_clean():
     return git_value(["status", "--porcelain", "--untracked-files=normal"]) == ""
 
 
-def run_group(name, args, *, folder, env):
+def run_group(name, args, *, folder, env, timeout=300):
     path = folder / (name + ".log")
     print("RUN " + name, flush=True)
     with path.open("wb") as log:
         try:
             code = subprocess.run(args, cwd=ROOT, env=env, stdout=log,
-                                  stderr=subprocess.STDOUT, timeout=300, check=False).returncode
+                                  stderr=subprocess.STDOUT, timeout=timeout, check=False).returncode
         except (OSError, subprocess.TimeoutExpired) as exc:
             log.write(("\n" + type(exc).__name__ + "\n").encode())
             code = 1
@@ -56,16 +56,23 @@ def main():
               "os":platform.system(), "os_release":platform.release(),
               "macos_version":platform.mac_ver()[0], "architecture":platform.machine(),
               "python":platform.python_version(), "groups":[],
-              "not_verified":["native browser UI interactions","physical LM Studio inference",
-                              "authorized live Shopee data","platform fee tiers","production readiness"]}
+              "not_verified":["system-default browser and native window integration",
+                              "physical LM Studio inference","authorized live Shopee data",
+                              "platform fee tiers","production readiness"]}
     with tempfile.TemporaryDirectory(prefix="shopee-uat-") as tmp:
         env["SELEKT_DB_PATH"] = str(Path(tmp)/"isolated.db")
+        browser_install = [sys.executable, "-m", "playwright", "install"]
+        if platform.system() == "Linux":
+            browser_install.append("--with-deps")
+        browser_install.append("chromium")
+        report["groups"].append(run_group("browser_setup", browser_install,
+                                          folder=folder, env=env, timeout=900))
         for name, args in (
             ("dependencies",[sys.executable,"-m","pip","check"]),
             ("syntax",[sys.executable,"-m","compileall","-q","intelligence","selekt/selekt-frontend/main.py","tests"]),
-            ("offline_and_http",[sys.executable,"-m","unittest","discover","-s","tests","-p","test_intelligence_*.py","-v"]),
+            ("offline_http_and_browser",[sys.executable,"-m","unittest","discover","-s","tests","-p","test_intelligence_*.py","-v"]),
         ):
-            report["groups"].append(run_group(name,args,folder=folder,env=env))
+            report["groups"].append(run_group(name,args,folder=folder,env=env,timeout=600))
     passed = all(g["returncode"] == 0 for g in report["groups"])
     report["status"] = "OFFLINE_PASS" if passed else "OFFLINE_FAIL"
     (folder/"report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")

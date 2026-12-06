@@ -1,0 +1,196 @@
+"""Headless Chromium end-to-end acceptance for the actual local UI."""
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+import unittest
+from playwright.sync_api import expect, sync_playwright
+
+from intelligence.pricing import NUMERIC_FIELDS
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class BrowserUITests(unittest.TestCase):
+    def test_operator_import_history_quote_rank_and_console(self):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+
+        with tempfile.TemporaryDirectory(prefix="shopee-browser-uat-") as tmp:
+            db = Path(tmp) / "nested" / "data" / "browser-smoke.db"
+            log_path = Path(tmp) / "server.log"
+            env = dict(os.environ, SELEKT_LICENSE_SECRET="", SHOPEE_LMSTUDIO_MODEL="",
+                       SHOPEE_OPERATOR_TOKEN="", PYTHONUTF8="1")
+            with log_path.open("w+", encoding="utf-8") as server_log:
+                proc = subprocess.Popen(
+                    [sys.executable, "-m", "intelligence.launch", "--serve-only",
+                     "--no-browser", "--port", str(port), "--db", str(db)],
+                    cwd=ROOT, env=env, stdout=server_log, stderr=subprocess.STDOUT
+                )
+                base = f"http://127.0.0.1:{port}"
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                browser = None
+                try:
+                    deadline = time.monotonic() + 35
+                    while time.monotonic() < deadline:
+                        if proc.poll() is not None:
+                            self.fail(f"launcher exited early: {proc.returncode}")
+                        try:
+                            with opener.open(base + "/ui", timeout=1) as response:
+                                if response.status == 200:
+                                    break
+                        except OSError:
+                            pass
+                        time.sleep(0.2)
+                    else:
+                        self.fail("local server did not become ready")
+
+                    console_errors = []
+                    page_errors = []
+                    external_requests = []
+                    with sync_playwright() as playwright:
+                        browser = playwright.chromium.launch(headless=True)
+                        page = browser.new_page()
+                        page.set_default_timeout(12000)
+                        page.on("console", lambda message: console_errors.append(message.text)
+                                if message.type == "error" else None)
+                        page.on("pageerror", lambda error: page_errors.append(str(error)))
+                        page.on("request", lambda request: external_requests.append(request.url)
+                                if not request.url.startswith(base + "/") else None)
+                        page.route("**/favicon.ico",
+                                   lambda route: route.fulfill(status=204, body=""))
+                        page.goto(base + "/ui", wait_until="networkidle", timeout=30000)
+
+                        expect(page.get_by_role("heading", name="Shopee Intelligence")).to_be_visible()
+                        expect(page.locator("#operator-panel")).to_be_visible()
+                        expect(page.locator("#status")).to_contain_text("目前沒有符合規則的價格資料")
+                        expect(page.locator("#rows tr")).to_have_count(0)
+
+                        observed_at = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+                        product_id = "ui-smoke-123-456"
+                        evidence_id = "ui-smoke-evidence-001"
+                        snapshot = [{
+                            "product_id": product_id,
+                            "name": "UI smoke fixture",
+                            "price": "200",
+                            "source_url": "https://shopee.tw/product/123/456",
+                            "evidence_id": evidence_id,
+                            "observed_at": observed_at,
+                            "sales_period": "30d",
+                            "sales": 50,
+                        }]
+                        page.locator("#operator-file").set_input_files({
+                            "name": "ui-snapshot.json",
+                            "mimeType": "application/json",
+                            "buffer": json.dumps(snapshot).encode("utf-8"),
+                        })
+                        page.locator("#operator-attest").check()
+                        page.locator("#operator-form button").click()
+                        expect(page.locator("#operator-status")).to_contain_text("成功匯入 1 筆")
+                        expect(page.locator("#rows tr")).to_have_count(1)
+                        expect(page.locator("#rows tr")).to_contain_text("UI smoke fixture")
+                        expect(page.locator("#market-status")).to_contain_text("近 24 小時商品樣本 1")
+                        expect(page.locator("#market-bins tr")).to_have_count(6)
+
+                        page.locator("#history-id").fill(product_id)
+                        page.locator("#history-form button").click()
+                        expect(page.locator("#history-status")).to_contain_text("有效歷史觀測 1")
+                        expect(page.locator("#history-rows tr")).to_have_count(1)
+
+                        quote_values = dict.fromkeys(NUMERIC_FIELDS, "0")
+                        quote_values.update(
+                            sale_price="200", purchase_price_cny="20",
+                            fx_twd_per_cny="4.5", platform_fee_pct="10",
+                            target_margin_pct="20",
+                        )
+                        for field, value in quote_values.items():
+                            page.locator(f'input[name="{field}"]').fill(value)
+                        page.locator('input[name="cost_reference"]').fill("UI smoke synthetic cost")
+                        local_now = datetime.now().astimezone().replace(
+                            second=0, microsecond=0
+                        ).strftime("%Y-%m-%dT%H:%M")
+                        page.locator('input[name="cost_as_of"]').fill(local_now)
+                        page.locator("#quote-form button[type=submit]").click()
+                        expect(page.locator("#quote-status")).to_contain_text("試算結果")
+                        expect(page.locator("#quote-result dd").nth(4)).to_have_text("90.00")
+
+                        profile_quote = dict(quote_values)
+                        profile_quote.update(
+                            cost_reference="UI smoke synthetic cost",
+                            cost_as_of=observed_at,
+                        )
+                        profile = [{
+                            "product_id": product_id,
+                            "cohort": "ui-smoke-cohort",
+                            "comparable_count": 5,
+                            "competition_reference": "UI smoke synthetic comparable sample",
+                            "competition_as_of": observed_at,
+                            "snapshot_evidence_id": evidence_id,
+                            "snapshot_observed_at": observed_at,
+                            "quote": profile_quote,
+                        }]
+                        page.locator("#operator-kind").select_option("profiles")
+                        page.locator("#operator-file").set_input_files({
+                            "name": "ui-profile.json",
+                            "mimeType": "application/json",
+                            "buffer": json.dumps(profile).encode("utf-8"),
+                        })
+                        page.locator("#operator-attest").check()
+                        page.locator("#operator-form button").click()
+                        expect(page.locator("#operator-status")).to_contain_text("成功匯入 1 筆")
+
+                        page.locator("#rank-cohort").fill("ui-smoke-cohort")
+                        page.locator("#rank-form button").click()
+                        expect(page.locator("#rank-status")).to_contain_text("合格 1")
+                        expect(page.locator("#rank-rows tr")).to_have_count(1)
+                        expect(page.locator("#rank-rows tr")).to_contain_text("UI smoke fixture")
+
+                        page.locator("#explain-rank").click()
+                        expect(page.locator("#ai-status")).to_contain_text(
+                            "AI 不可用：model_not_configured"
+                        )
+                        page.wait_for_load_state("networkidle")
+
+                        self.assertEqual(external_requests, [], "UI must not contact external hosts")
+                        self.assertEqual(page_errors, [], "uncaught browser JavaScript exceptions")
+                        self.assertEqual(console_errors, [], "browser console errors")
+                except Exception as exc:
+                    server_log.flush()
+                    server_log.seek(0)
+                    details = server_log.read()
+                    raise AssertionError(f"{exc}\n--- local server log ---\n{details}") from exc
+                finally:
+                    if browser is not None:
+                        browser.close()
+                    if proc.poll() is None:
+                        if os.name == "nt":
+                            subprocess.run(
+                                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                                check=False, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, timeout=15,
+                            )
+                        else:
+                            proc.terminate()
+                        proc.wait(timeout=15)
+
+                    deadline = time.monotonic() + 5
+                    while time.monotonic() < deadline:
+                        with socket.socket() as probe:
+                            probe.settimeout(0.3)
+                            if probe.connect_ex(("127.0.0.1", port)) != 0:
+                                break
+                        time.sleep(0.1)
+                    else:
+                        self.fail("browser test server still listening after shutdown")
+
+
+if __name__ == "__main__":
+    unittest.main()

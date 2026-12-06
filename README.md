@@ -40,4 +40,4 @@ MIT，見 LICENSE。原 donor README 歷史保留於基準 commit 1b6a36f10bc33e
 目前為離線功能候選版，未宣稱已具備蝦皮即時行情。合併前須檢查同一 commit 的四平台 CI、實機啟動及瀏覽器操作，並分開驗收真實資料供應商。詳見 [Knife 12](docs/INTELLIGENCE_KNIFE12.md)。
 
 ## 一鍵實機驗收（離線）
-Windows：雙擊 Verify.bat；macOS：雙擊 Verify.command（或 bash Verify.command）。首次需要 PyPI 安裝專案內依賴及測試套件。輸出 .uat-evidence/<timestamp>/report.json、各組測試日誌。驗收不讀寫正式 DB、不呼叫付費 API 或 LM Studio；瀏覽器操作及實際外部資料仍需另驗。詳見 [Knife 13](docs/INTELLIGENCE_KNIFE13.md)。
+Windows：雙擊 Verify.bat；macOS：雙擊 Verify.command（或 bash Verify.command）。首次需要 PyPI 安裝專案內依賴、Playwright 與 Chromium 測試瀏覽器（Linux 另安裝瀏覽器系統相依套件）。輸出 .uat-evidence/<timestamp>/report.json、瀏覽器安裝及各組測試日誌。Headless Chromium 會實際操作本機 UI；驗收不讀寫正式 DB、不呼叫付費 API 或 LM Studio。系統預設瀏覽器整合、實際外部資料與真實帳號仍需另驗。詳見 [Knife 13](docs/INTELLIGENCE_KNIFE13.md)。
