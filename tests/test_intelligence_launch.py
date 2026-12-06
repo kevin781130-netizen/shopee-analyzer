@@ -23,7 +23,7 @@ class LaunchSmokeTests(unittest.TestCase):
             sock.bind(("127.0.0.1",0))
             port=sock.getsockname()[1]
         with tempfile.TemporaryDirectory() as tmp:
-            db=Path(tmp)/"smoke.db"
+            db=Path(tmp)/"nested"/"data"/"smoke.db"
             env=dict(os.environ, SELEKT_LICENSE_SECRET="", SHOPEE_LMSTUDIO_MODEL="")
             proc=subprocess.Popen([sys.executable,"-m","intelligence.launch","--serve-only","--no-browser",
                                    "--port",str(port),"--db",str(db)],cwd=ROOT,env=env,
@@ -58,6 +58,7 @@ class LaunchSmokeTests(unittest.TestCase):
                     with opener.open(request,timeout=5) as r:
                         return json.load(r)
 
+                self.assertTrue(db.is_file(), "launcher must create a missing custom DB parent directory")
                 self.assertEqual(get("/api/v1/intelligence/snapshots")["total"],0)
                 self.assertEqual(get("/api/v1/intelligence/rank?cohort=smoke")["total"],0)
                 row=dict(product_id="smoke",name="test fixture",price="200",source_url="https://example.invalid/item",

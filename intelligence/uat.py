@@ -20,6 +20,11 @@ def git_value(args):
         return None
 
 
+def working_tree_clean():
+    """Include untracked, non-ignored files in the UAT evidence cleanliness check."""
+    return git_value(["status", "--porcelain", "--untracked-files=normal"]) == ""
+
+
 def run_group(name, args, *, folder, env):
     path = folder / (name + ".log")
     print("RUN " + name, flush=True)
@@ -46,7 +51,8 @@ def main():
         "NEXSCOPE_API_KEY","SHOPEE_FEED_TOKEN","SHOPEE_LMSTUDIO_TOKEN","SHOPEE_OPERATOR_TOKEN")}
     env.update(SELEKT_LICENSE_SECRET="", SHOPEE_LMSTUDIO_MODEL="", PYTHONUTF8="1")
     report = {"commit":git_value(["rev-parse","HEAD"]),
-              "working_tree_clean":git_value(["status","--porcelain","--untracked-files=no"]) == "",
+              "branch":git_value(["branch","--show-current"]),
+              "working_tree_clean":working_tree_clean(),
               "os":platform.system(), "os_release":platform.release(),
               "macos_version":platform.mac_ver()[0], "architecture":platform.machine(),
               "python":platform.python_version(), "groups":[],

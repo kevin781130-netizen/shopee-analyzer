@@ -44,7 +44,9 @@ def serve(exe, *, port, open_browser=True, db=None):
         except OSError as exc:
             raise RuntimeError(f"Port {port} is already in use; stop the existing service manually.") from exc
     env = os.environ.copy()
-    env["SELEKT_DB_PATH"] = str(Path(db or env.get("SELEKT_DB_PATH") or FRONTEND / "selekt.db").resolve())
+    db_path = Path(db or env.get("SELEKT_DB_PATH") or FRONTEND / "selekt.db").expanduser().resolve()
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    env["SELEKT_DB_PATH"] = str(db_path)
     env["SHOPEE_OPERATOR_TOKEN"] = secrets.token_hex(32)
     env["PYTHONUTF8"] = "1"
     url = f"http://127.0.0.1:{port}/ui"
