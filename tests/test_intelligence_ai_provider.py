@@ -77,6 +77,49 @@ class AIProviderTests(unittest.TestCase):
         self.assertEqual(payload["model"], "gpt-fixture")
         self.assertFalse(payload["stream"])
 
+    def test_lm_studio_and_openai_compatible_adapters(self):
+        messages = [{"role": "user", "content": "hello"}]
+        result = {"choices": [{"message": {"content": "OK"}}]}
+        local = {"provider": "lm_studio", "model": "qwen-local", "endpoint": ""}
+        with patch.object(ai_provider, "_post_json", return_value=result) as post:
+            self.assertEqual(ai_provider._call_provider(local, "", messages), "OK")
+        self.assertEqual(
+            post.call_args.args[0],
+            "http://127.0.0.1:1234/v1/chat/completions",
+        )
+        self.assertTrue(post.call_args.kwargs["allow_loopback_http"])
+        self.assertNotIn("Authorization", post.call_args.args[2])
+
+        compatible = {
+            "provider": "openai_compatible",
+            "model": "local-compatible",
+            "endpoint": "http://127.0.0.1:1234/v1",
+        }
+        with patch.object(ai_provider, "_post_json", return_value=result) as post:
+            self.assertEqual(
+                ai_provider._call_provider(compatible, "compat-key", messages),
+                "OK",
+            )
+        self.assertEqual(
+            post.call_args.args[0],
+            "http://127.0.0.1:1234/v1/chat/completions",
+        )
+        self.assertEqual(post.call_args.args[2]["Authorization"], "Bearer compat-key")
+        self.assertTrue(post.call_args.kwargs["allow_loopback_http"])
+
+    def test_credential_store_failure_does_not_fall_back_to_sqlite(self):
+        payload = {"provider": "openai", "model": "gpt-fixture", "api_key": "sk-never-store"}
+        with patch.object(
+            ai_provider, "_store_secret",
+            side_effect=ai_provider.AISettingsError("os_credential_store_unavailable", 503),
+        ):
+            with self.assertRaises(ai_provider.AISettingsError):
+                ai_provider.save_ai_settings(self.conn, payload)
+        count = self.conn.execute(
+            "SELECT COUNT(*) FROM intelligence_ai_settings"
+        ).fetchone()[0]
+        self.assertEqual(count, 0)
+
     def test_claude_and_gemini_adapters(self):
         claude = {"provider": "claude", "model": "claude-fixture", "endpoint": ""}
         gemini = {"provider": "gemini", "model": "gemini-fixture", "endpoint": ""}
