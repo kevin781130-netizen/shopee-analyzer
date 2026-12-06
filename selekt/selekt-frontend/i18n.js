@@ -67,8 +67,10 @@
 
   function readPreference() {
     try {
-      const match = document.cookie.match(new RegExp('(?:^|;\\\\s*)' + COOKIE_KEY + '=(zh-TW|en)(?:;|$)'));
-      if (match && supported.has(match[1])) return match[1];
+      const cookie = document.cookie.split(';').map(part => part.trim())
+        .find(part => part.startsWith(COOKIE_KEY + '='));
+      const saved = cookie ? cookie.slice(COOKIE_KEY.length + 1) : '';
+      if (supported.has(saved)) return saved;
     } catch (_) {}
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
