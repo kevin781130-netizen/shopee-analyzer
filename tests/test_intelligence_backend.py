@@ -150,7 +150,7 @@ class BackendTests(unittest.TestCase):
                 self.assertEqual(current.json()["model"], "gpt-test")
                 self.assertNotIn("api_key", current.json())
 
-        with sqlite3.connect(self.db) as conn:
+        with closing(sqlite3.connect(self.db)) as conn:
             stored = conn.execute(
                 "SELECT provider, model, endpoint FROM intelligence_ai_settings"
             ).fetchone()
