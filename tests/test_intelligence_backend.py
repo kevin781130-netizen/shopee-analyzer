@@ -30,7 +30,8 @@ class BackendTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("intelligence_backend_fixture", FRONTEND / "main.py")
         self.module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.module)
-        self.client = TestClient(self.module.app, base_url="http://127.0.0.1:8002",\n                                    client=("127.0.0.1", 8002))
+        self.client = TestClient(self.module.app, base_url="http://127.0.0.1:8002",
+                                    client=("127.0.0.1", 8002))
 
     def test_no_seed_legacy_block_and_no_public_write(self):
         with closing(sqlite3.connect(self.db)) as conn:
