@@ -40,6 +40,7 @@ class BackendTests(unittest.TestCase):
                 "intelligence_snapshots", "intelligence_profiles",
                 "intelligence_ai_settings", "intelligence_data_sources",
                 "intelligence_data_source_runs",
+                "intelligence_gpt_datasets", "intelligence_gpt_analyses",
             })
         self.assertEqual(self.client.get("/api/v1/intelligence/snapshots").json()["total"], 0)
         for path in ("products", "dashboard/summary", "radar/categories", "trend/ranking",
@@ -48,6 +49,37 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/v1/import/from-shopee", json={}).status_code, 503)
         self.assertEqual(self.client.post("/api/v1/intelligence/snapshots", json={}).status_code, 503)
         self.assertIn("經本機操作員審查", self.client.get("/ui").text)
+
+
+    def test_gpt_report_readback_requires_operator(self):
+        from intelligence.gpt_analysis import get_analysis_dataset, save_gpt_analysis
+        now = datetime.now(timezone.utc)
+        with closing(sqlite3.connect(self.db)) as conn:
+            import_manual(conn, [dict(product_id="gpt-fixture", name="fixture", price="100",
+                                      source_url="https://example.invalid/x?token=secret",
+                                      evidence_id="ev", observed_at=now.isoformat(),
+                                      sales_period="unknown", sales=None)], now=now, attested=True)
+            packet = get_analysis_dataset(conn, analysis_type="pricing", now=now)
+            saved = save_gpt_analysis(conn, request_id="fixture", analysis_type="pricing",
+                                      dataset_fingerprint=packet["dataset_fingerprint"], now=now,
+                                      result={"schema_version": 1, "summary": "<script>test</script>",
+                                              "assumptions": [], "risks": ["sample only"],
+                                              "items": [{"product_id": "gpt-fixture", "evidence_ids": ["ev"],
+                                                         "rank": None, "reason": "sample",
+                                                         "recommendation": "review", "calculations": []}]})
+        path = "/api/v1/intelligence/gpt/analyses"
+        headers = {"X-Operator-Token": "a" * 64}
+        self.assertEqual(self.client.get(path).status_code, 403)
+        self.assertEqual(self.client.get(path, headers=dict(headers, Origin="http://evil.invalid")).status_code, 403)
+        response = self.client.get(path, headers=headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertEqual(response.json()["data"][0]["analysis_id"], saved["analysis_id"])
+        report = self.client.get(path + "/" + saved["analysis_id"], headers=headers)
+        self.assertEqual(report.json(), saved)
+        self.assertNotIn("token=secret", report.text)
+        self.assertEqual(self.client.get(path + "/missing", headers=headers).status_code, 404)
+        self.assertEqual(self.client.post(path, headers=headers, json={}).status_code, 503)
 
     def test_loopback_host_guard_rejects_dns_rebinding_hosts(self):
         for path in ("/ui", "/api/v1/intelligence/snapshots", "/api/v1/intelligence/rank?cohort=test"):

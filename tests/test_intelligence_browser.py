@@ -1,6 +1,8 @@
 """Headless Chromium end-to-end acceptance for the actual local UI."""
 from datetime import datetime, timezone
 import json
+from contextlib import closing
+import sqlite3
 import os
 from pathlib import Path
 import socket
@@ -14,6 +16,7 @@ import unittest
 from playwright.sync_api import expect, sync_playwright
 
 from intelligence.pricing import NUMERIC_FIELDS
+from intelligence.gpt_analysis import get_analysis_dataset, save_gpt_analysis
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -263,6 +266,38 @@ class BrowserUITests(unittest.TestCase):
                             expect(page.get_by_role("heading", name="蝦皮智慧選品")).to_be_visible()
                             expect(page.locator("#ai-model")).to_have_value("browser-fixture-model")
                             expect(page.locator("#rows tr").first).to_contain_text("商品價格與銷量")
+
+
+                            # Simulate the local sidecar writing into the actual UI database.
+                            now = datetime.now(timezone.utc)
+                            with closing(sqlite3.connect(db)) as conn:
+                                packet = get_analysis_dataset(conn, analysis_type="pricing", now=now)
+                                save_gpt_analysis(conn, request_id="browser-gpt-fixture",
+                                                  dataset_fingerprint=packet["dataset_fingerprint"],
+                                                  analysis_type="pricing", now=now,
+                                                  result={"schema_version": 1, "summary": "<img src=x onerror=alert(1)>",
+                                                          "assumptions": ["Cost unknown"], "risks": ["Sample only"],
+                                                          "items": [{"product_id": product_id,
+                                                                     "evidence_ids": [evidence_id],
+                                                                     "rank": None, "reason": "Observed price",
+                                                                     "recommendation": "Review",
+                                                                     "calculations": [{"label": "Scenario", "formula": "200 - 100",
+                                                                                       "inputs": [{"label": "Price", "value": "200",
+                                                                                                   "unit": "TWD", "basis": "dataset"}],
+                                                                                       "output": "100", "unit": "TWD"}]}]})
+                            expect(page.locator("#gpt-refresh")).to_be_enabled()
+                            page.locator("#gpt-refresh").click()
+                            expect(page.locator("#gpt-rows tr")).to_have_count(1)
+                            page.locator("#gpt-rows button").click()
+                            expect(page.locator("#gpt-detail")).to_be_visible()
+                            expect(page.locator("#gpt-summary")).to_have_text("<img src=x onerror=alert(1)>")
+                            expect(page.locator("#gpt-summary img")).to_have_count(0)
+                            expect(page.locator("#gpt-items")).to_contain_text("200 - 100 = 100 TWD")
+                            expect(page.locator("#gpt-evidence")).to_contain_text(evidence_id)
+                            page.reload(wait_until="networkidle")
+                            expect(page.locator("#gpt-rows tr")).to_have_count(1)
+                            page.locator("#gpt-rows button").click()
+                            expect(page.locator("#gpt-summary")).to_contain_text("onerror=alert(1)")
 
                             self.assertEqual(external_requests, [], "UI must not contact external hosts")
                             self.assertEqual(page_errors, [], "uncaught browser JavaScript exceptions")

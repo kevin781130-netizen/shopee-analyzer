@@ -1,5 +1,6 @@
 """Regression tests for GPT computation handoff and local result persistence."""
 import copy
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import sqlite3
@@ -64,7 +65,7 @@ class GPTAnalysisTests(unittest.TestCase):
         saved = self.save()
         self.assertEqual(saved["origin"], "gpt_generated")
         self.assertFalse(saved["arithmetic_verified"])
-        with sqlite3.connect(self.db) as other:
+        with closing(sqlite3.connect(self.db)) as other:
             reread = get_gpt_analysis(other, saved["analysis_id"])
             self.assertEqual(reread, saved)
             self.assertEqual(list_gpt_analyses(other)["data"][0]["analysis_id"], saved["analysis_id"])

@@ -24,6 +24,9 @@ from intelligence.operator_import import (is_local_host_header, is_loopback_clie
                                               require_local_operator,
                                               read_import_payload, operator_page_token)
 from intelligence.import_manual import import_manual
+from intelligence.gpt_analysis import (
+    init_gpt_analysis_tables, list_gpt_analyses, get_gpt_analysis,
+)
 from intelligence.provider_registry import (
     DEFAULT_REGISTRY,
     ProviderRegistryError,
@@ -92,6 +95,7 @@ def init_db():
         init_ai_settings(conn)
         init_data_source_table(conn)
         init_source_runs_table(conn)
+        init_gpt_analysis_tables(conn)
 
 
 init_db()
@@ -357,6 +361,31 @@ def intelligence_source_runs(
         return {"data": runs, "total": len(runs)}
     except ProviderRegistryError as exc:
         _source_registry_http_error(exc)
+
+
+
+@app.get("/api/v1/intelligence/gpt/analyses")
+def intelligence_gpt_analyses(request: Request, limit: int = Query(20, ge=1, le=50),
+                              offset: int = Query(0, ge=0, le=10000)):
+    require_local_operator(request, require_json=False, require_origin=False)
+    with get_conn() as conn:
+        data = list_gpt_analyses(conn, limit=limit, offset=offset)
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/v1/intelligence/gpt/analyses/{analysis_id}")
+def intelligence_gpt_analysis(analysis_id: str, request: Request):
+    require_local_operator(request, require_json=False, require_origin=False)
+    try:
+        with get_conn() as conn:
+            data = get_gpt_analysis(conn, analysis_id)
+    except ValueError as exc:
+        if str(exc) == "analysis_not_found":
+            raise HTTPException(404, "analysis_not_found") from None
+        if str(exc) == "invalid_identifier":
+            raise HTTPException(422, "invalid_identifier") from None
+        raise HTTPException(500, "analysis_integrity_error") from None
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
 
 @app.api_route("/api/v1/{legacy_path:path}",
