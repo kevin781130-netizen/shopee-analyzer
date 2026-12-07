@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import os
 from pathlib import Path
 import secrets
@@ -28,10 +29,19 @@ def _prepare_import_paths(root: Path) -> None:
     sys.path.insert(0, str(root))
 
 
-def _load_app():
-    # Imported only after the writable database path and operator token are set.
-    from main import app
-    return app
+def _load_app(root: Path):
+    # Load the frontend entry by exact path; the repository also has a legacy root main.py.
+    main_path = (
+        root / "main.py" if getattr(sys, "frozen", False)
+        else root / "selekt" / "selekt-frontend" / "main.py"
+    )
+    spec = importlib.util.spec_from_file_location("main", main_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Packaged application entry is missing: {main_path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["main"] = module
+    spec.loader.exec_module(module)
+    return module.app
 
 
 def _default_data_dir() -> Path:
@@ -78,7 +88,7 @@ def main() -> int:
 
     root = _bundle_root()
     _prepare_import_paths(root)
-    app = _load_app()
+    app = _load_app(root)
 
     url = f"http://127.0.0.1:{args.port}/ui"
     if not args.no_browser:
@@ -96,6 +106,8 @@ def main() -> int:
         host="127.0.0.1",
         port=args.port,
         proxy_headers=False,
+        http="h11",
+        ws="none",
         access_log=False,
         log_level="info",
     )
