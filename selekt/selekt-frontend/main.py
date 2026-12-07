@@ -24,6 +24,23 @@ from intelligence.operator_import import (is_local_host_header, is_loopback_clie
                                               require_local_operator,
                                               read_import_payload, operator_page_token)
 from intelligence.import_manual import import_manual
+from intelligence.provider_registry import (
+    DEFAULT_REGISTRY,
+    ProviderRegistryError,
+    create_data_source,
+    delete_data_source,
+    get_data_source,
+    init_data_source_table,
+    list_data_sources,
+    set_source_enabled,
+)
+from intelligence.provider_adapter import refresh_data_source
+from intelligence.source_runs import (
+    finish_source_run,
+    init_source_runs_table,
+    list_source_runs,
+    start_source_run,
+)
 import license as _lic
 
 app = FastAPI(title="Shopee Intelligence", version="0.1.0", docs_url="/docs")
@@ -73,6 +90,8 @@ def init_db():
         init_snapshot_table(conn)
         init_profiles(conn)
         init_ai_settings(conn)
+        init_data_source_table(conn)
+        init_source_runs_table(conn)
 
 
 init_db()
@@ -202,6 +221,142 @@ async def intelligence_operator_import(kind: Literal["snapshots", "profiles"], r
         return {"imported": count, "kind": kind}
     except (ValueError, TypeError, KeyError, ArithmeticError, sqlite3.Error) as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+def _source_registry_http_error(exc):
+    raise HTTPException(exc.status_code, exc.code) from exc
+
+
+def _source_refresh_error_code(exc):
+    if isinstance(exc, ProviderRegistryError):
+        code = exc.code
+        if (isinstance(code, str) and 1 <= len(code) <= 80
+                and code[0].islower()
+                and all(char.islower() or char.isdigit() or char == "_" for char in code)):
+            return code
+    if isinstance(exc, OSError):
+        return "feed_transport_failed"
+    if isinstance(exc, ValueError):
+        return "feed_contract_rejected"
+    if isinstance(exc, sqlite3.Error):
+        return "source_storage_error"
+    return "source_refresh_failed"
+
+
+@app.get("/api/v1/intelligence/providers")
+def intelligence_providers(request: Request):
+    require_local_operator(request, require_json=False)
+    providers = DEFAULT_REGISTRY.list()
+    return {"data": providers, "total": len(providers)}
+
+
+@app.get("/api/v1/intelligence/sources")
+def intelligence_sources(request: Request):
+    require_local_operator(request, require_json=False)
+    with get_conn() as conn:
+        sources = list_data_sources(conn)
+    return {"data": sources, "total": len(sources)}
+
+
+@app.post("/api/v1/intelligence/sources")
+def intelligence_source_create(request: Request, body: dict):
+    require_local_operator(request)
+    try:
+        with get_conn() as conn:
+            return create_data_source(conn, body)
+    except ProviderRegistryError as exc:
+        _source_registry_http_error(exc)
+
+
+@app.get("/api/v1/intelligence/sources/{source_id}")
+def intelligence_source_get(source_id: str, request: Request):
+    require_local_operator(request, require_json=False)
+    try:
+        with get_conn() as conn:
+            return get_data_source(conn, source_id)
+    except ProviderRegistryError as exc:
+        _source_registry_http_error(exc)
+
+
+@app.patch("/api/v1/intelligence/sources/{source_id}/enabled")
+def intelligence_source_enabled(source_id: str, request: Request, body: dict):
+    require_local_operator(request)
+    if set(body) != {"enabled"}:
+        raise HTTPException(422, "enabled_boolean_required")
+    try:
+        with get_conn() as conn:
+            return set_source_enabled(
+                conn, source_id, body["enabled"], now=datetime.now(timezone.utc)
+            )
+    except ProviderRegistryError as exc:
+        _source_registry_http_error(exc)
+
+
+@app.delete("/api/v1/intelligence/sources/{source_id}")
+def intelligence_source_delete(source_id: str, request: Request):
+    require_local_operator(request, require_json=False)
+    try:
+        with get_conn() as conn:
+            return delete_data_source(conn, source_id)
+    except ProviderRegistryError as exc:
+        _source_registry_http_error(exc)
+
+
+@app.post("/api/v1/intelligence/sources/{source_id}/refresh")
+def intelligence_source_refresh(source_id: str, request: Request):
+    require_local_operator(request, require_json=False)
+    try:
+        with get_conn() as conn:
+            source = get_data_source(conn, source_id)
+            if not source["enabled"]:
+                raise HTTPException(409, "data_source_disabled")
+            run_id = start_source_run(
+                conn, source_id, source["provider_key"], now=datetime.now(timezone.utc)
+            )
+    except ProviderRegistryError as exc:
+        _source_registry_http_error(exc)
+
+    try:
+        with get_conn() as conn:
+            result = refresh_data_source(
+                conn, source_id, now=datetime.now(timezone.utc)
+            )
+        with get_conn() as conn:
+            run = finish_source_run(
+                conn, run_id, status="success", now=datetime.now(timezone.utc),
+                inserted=result["inserted"], unchanged=result["unchanged"],
+            )
+        return {"status": "success", "run": run}
+    except Exception as exc:
+        error_code = _source_refresh_error_code(exc)
+        with get_conn() as conn:
+            finish_source_run(
+                conn, run_id, status="failed", now=datetime.now(timezone.utc),
+                error_code=error_code,
+            )
+        status_code = (
+            exc.status_code if isinstance(exc, ProviderRegistryError)
+            else 500 if isinstance(exc, sqlite3.Error) else 502
+        )
+        raise HTTPException(
+            status_code, {"code": error_code, "run_id": run_id}
+        ) from exc
+
+
+@app.get("/api/v1/intelligence/sources/{source_id}/runs")
+def intelligence_source_runs(
+    source_id: str,
+    request: Request,
+    limit: int = Query(50, ge=1, le=100),
+):
+    require_local_operator(request, require_json=False)
+    try:
+        with get_conn() as conn:
+            get_data_source(conn, source_id)
+            runs = list_source_runs(conn, source_id, limit=limit)
+        return {"data": runs, "total": len(runs)}
+    except ProviderRegistryError as exc:
+        _source_registry_http_error(exc)
 
 
 @app.api_route("/api/v1/{legacy_path:path}",
