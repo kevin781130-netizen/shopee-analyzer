@@ -14,6 +14,11 @@
 2. 查看價格、歷史、樣本分布與漲跌。
 3. 使用成本試算表，或匯入已審查成本與競品分群 JSON，查詢分群 TOP 20。
 4. 在「AI 引擎設定」選擇 LM Studio、OpenAI、Claude、Gemini 或 OpenAI 相容 API，輸入精確 Model ID，儲存後可測試連線。LM Studio 預設連線 127.0.0.1:1234；雲端 API Key 存入作業系統憑證管理員（Windows Credential Manager / macOS Keychain / Linux Secret Service），不回傳瀏覽器、不寫入 SQLite。自訂遠端端點只接受 HTTPS；HTTP 僅允許 loopback。切換不會自動備援或把資料送到其他供應商。
+5. 在「匯入已審查的資料」內展開「管理資料來源 API」，可新增、啟用／停用、手動刷新、查看刷新紀錄及刪除授權 Feed。只有已實作的 normalized JSON v1 Feed 可選；Shopee Open Platform 原生 Adapter 仍未完成。Bearer Token 存入作業系統憑證管理員，不回傳瀏覽器、不寫入 SQLite。
+   - Windows PowerShell：`$env:SHOPEE_FEED_ALLOWED_HOSTS="api.provider.example"; .\\Start.bat`
+   - macOS：`export SHOPEE_FEED_ALLOWED_HOSTS=api.provider.example && ./Start.command`
+   - 只填精確 DNS 主機名，可用逗號分隔多個主機；不可填 URL、路徑、連接埠、IP 或萬用字元。此白名單會在連線前檢查，Feed 端點必須是 HTTPS。
+   - 更新間隔目前只保存設定，尚未啟用自動排程；刷新必須由操作員手動觸發。
 
 ## JSON 匯入格式
 商品觀測：陣列，每筆包含 product_id（穩定店鋪+商品+規格識別）、name、price（十進位字串 TWD）、source_url（HTTPS）、evidence_id、observed_at（ISO 8601 含時區）、sales_period（30d / lifetime / unknown）、sales（非負整數；unknown 填 null）。禁止用累計銷量代替月銷量。觀測需在 24 小時內。
@@ -24,7 +29,7 @@ sale_price, purchase_price_cny, fx_twd_per_cny, inbound_shipping, outbound_shipp
 匯入者必須實際審查證據與資料權限；不提供假資料、已驗證行情或自動採購保證。目前無已核實的即時蝦皮來源，不能當成全站即時選品系統。
 
 ## 授權資料來源介面
-支援以本機 CLI 主動更新經授權、符合標準 JSON 契約的 HTTPS Feed；不自動呼叫未公開的蝦皮 API。需先取得資料供應商或官方資料的市場研究使用權限，並建立對應的正規化介面。設定方式及欄位規格見 [Knife 09](docs/INTELLIGENCE_KNIFE09.md)。尚未取得真實端點、帳號或資料，不能宣稱已接通蝦皮。
+支援從本機 UI 管理經授權、符合 normalized JSON v1 契約的 HTTPS Feed，並由操作員手動刷新；不自動呼叫未公開的蝦皮 API。需先取得資料供應商或官方資料的市場研究使用權限，並確認來源回傳欄位符合契約。端點 DNS 主機須加入 SHOPEE_FEED_ALLOWED_HOSTS 白名單。設定方式及欄位規格見 [Knife 09](docs/INTELLIGENCE_KNIFE09.md)。尚未取得真實端點、帳號或資料，不能宣稱已接通蝦皮；更新間隔也尚未啟用排程。
 
 ## 驗證
 python -m pip install -r selekt/selekt-frontend/requirements.txt -r requirements-uat.txt
