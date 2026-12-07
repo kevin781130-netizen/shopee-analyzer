@@ -5,7 +5,7 @@
 ## 安裝與啟動
 
 1. 下載並解壓縮 `ShopeeAnalyzer-Windows-x64-v0.1.0-beta.1.zip`。
-2. **保留整個 `ShopeeAnalyzer` 資料夾結構**，不要只複製 EXE。
+2. **保留整個 `ShopeeAnalyzer` 資料夾及 `_internal` 子資料夾**，不要只複製 EXE。
 3. 雙擊 `ShopeeAnalyzer.exe`。
 4. 程式會在本機啟動服務並開啟瀏覽器，預設網址為 `http://127.0.0.1:8002/ui`。
 5. 關閉 EXE 的主控台視窗即可停止服務。
