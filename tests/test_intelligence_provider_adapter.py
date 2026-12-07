@@ -141,10 +141,7 @@ class ProviderAdapterTests(unittest.TestCase):
                 description="Test adapter that is not implemented",
             ),
         ))
-        source = self.create_source(
-            provider_key="custom_feed",
-            registry=custom,
-        ) if False else create_data_source(
+        source = create_data_source(
             self.conn,
             dict(self.payload, provider_key="custom_feed"),
             registry=custom,
