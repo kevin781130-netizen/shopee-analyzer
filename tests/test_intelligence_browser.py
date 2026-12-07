@@ -180,6 +180,34 @@ class BrowserUITests(unittest.TestCase):
                             page.reload(wait_until="networkidle")
                             expect(page.locator("#ai-model")).to_have_value("browser-fixture-model")
 
+                            page.locator("#source-management summary").click()
+                            expect(page.locator("#source-provider option[value='shopee_open_platform']")).to_be_disabled()
+                            page.locator("#source-name").fill("Browser authorized feed")
+                            page.locator("#source-endpoint").fill("https://feed.example.com/v1/products")
+                            page.locator("#source-authorization").fill("browser-fixture-permission")
+                            page.locator("#source-attest").check()
+                            page.locator("#source-form button[type=submit]").click()
+                            expect(page.locator("#source-status")).to_contain_text("資料來源已建立")
+                            expect(page.locator("#source-rows tr")).to_have_count(1)
+                            source_row = page.locator("#source-rows tr").first
+                            expect(source_row).to_contain_text("Browser authorized feed")
+                            expect(source_row).to_contain_text("Authorized JSON Feed")
+
+                            source_row.locator("button").nth(0).click()
+                            expect(page.locator("#source-status")).to_contain_text("feed_contract_rejected")
+                            expect(page.locator("#source-history-rows tr")).to_have_count(1)
+                            expect(page.locator("#source-history-rows tr").first).to_contain_text("feed_contract_rejected")
+
+                            source_row = page.locator("#source-rows tr").first
+                            source_row.locator("button").nth(1).click()
+                            expect(page.locator("#source-rows tr").first).to_contain_text("已停用")
+                            expect(page.locator("#source-rows tr").first.locator("button").nth(0)).to_be_disabled()
+
+                            page.once("dialog", lambda dialog: dialog.accept())
+                            page.locator("#source-rows tr").first.locator("button").nth(3).click()
+                            expect(page.locator("#source-status")).to_contain_text("資料來源已刪除")
+                            expect(page.locator("#source-rows tr")).to_contain_text("尚無資料來源")
+
                             picker = page.locator("#selekt-language-select")
                             expect(picker).to_have_value("zh-TW")
                             expect(page.get_by_role("heading", name="蝦皮智慧選品")).to_be_visible()
