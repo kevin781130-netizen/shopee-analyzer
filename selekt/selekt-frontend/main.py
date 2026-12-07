@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 import sqlite3
 import sys
+from threading import Lock
+import re
 from typing import Literal
 
 from fastapi import FastAPI, Query, HTTPException, Request
@@ -24,6 +26,7 @@ from intelligence.operator_import import (is_local_host_header, is_loopback_clie
                                               require_local_operator,
                                               read_import_payload, operator_page_token)
 from intelligence.import_manual import import_manual
+from intelligence import chatgpt_account
 from intelligence.gpt_analysis import (
     init_gpt_analysis_tables, list_gpt_analyses, get_gpt_analysis,
 )
@@ -386,6 +389,103 @@ def intelligence_gpt_analysis(analysis_id: str, request: Request):
             raise HTTPException(422, "invalid_identifier") from None
         raise HTTPException(500, "analysis_integrity_error") from None
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
+
+# Account-funded analysis: explicit local operator actions only. No automatic inference.
+_chatgpt_operation_lock = Lock()
+
+
+def _account_action(operation):
+    if not _chatgpt_operation_lock.acquire(blocking=False):
+        raise HTTPException(409, "chatgpt_account_busy")
+    try:
+        vault = chatgpt_account.Vault(Path(DB).resolve().parent)
+        return JSONResponse(operation(vault), headers={"Cache-Control": "no-store"})
+    except chatgpt_account.AccountError as exc:
+        code = str(exc)
+        if not re.fullmatch(r"[a-z0-9_]{1,80}", code):
+            code = "account_operation_failed"
+        raise HTTPException(409, code) from None
+    except (ValueError, TypeError, OSError, sqlite3.Error, KeyError):
+        raise HTTPException(422, "account_operation_failed") from None
+    finally:
+        _chatgpt_operation_lock.release()
+
+
+def _account_profile(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{32}", value):
+        raise HTTPException(422, "invalid_profile")
+    return value
+
+
+@app.get("/api/v1/intelligence/chatgpt/status")
+def intelligence_chatgpt_status(request: Request):
+    require_local_operator(request, require_json=False, require_origin=False)
+
+    def read_status(vault):
+        with vault.locked():
+            return chatgpt_account.public_status(vault.read())
+    return _account_action(read_status)
+
+
+@app.post("/api/v1/intelligence/chatgpt/sign-in")
+def intelligence_chatgpt_sign_in(request: Request, body: dict):
+    require_local_operator(request)
+    if set(body) != {"profile"}:
+        raise HTTPException(422, "invalid_fields")
+    profile = None if body["profile"] is None else _account_profile(body["profile"])
+    return _account_action(lambda vault: chatgpt_account.sign_in(vault, profile))
+
+
+@app.post("/api/v1/intelligence/chatgpt/select")
+def intelligence_chatgpt_select(request: Request, body: dict):
+    require_local_operator(request)
+    if set(body) != {"profile"}:
+        raise HTTPException(422, "invalid_fields")
+    profile = _account_profile(body["profile"])
+    return _account_action(lambda vault: chatgpt_account.select_profile(vault, profile))
+
+
+@app.post("/api/v1/intelligence/chatgpt/sign-out")
+def intelligence_chatgpt_sign_out(request: Request, body: dict):
+    require_local_operator(request)
+    if set(body) != {"profile"}:
+        raise HTTPException(422, "invalid_fields")
+    profile = _account_profile(body["profile"])
+    return _account_action(lambda vault: chatgpt_account.sign_out(vault, expected_profile=profile))
+
+
+@app.post("/api/v1/intelligence/chatgpt/models")
+def intelligence_chatgpt_models(request: Request, body: dict):
+    require_local_operator(request)
+    if set(body) != {"profile"}:
+        raise HTTPException(422, "invalid_fields")
+    profile = _account_profile(body["profile"])
+    return _account_action(lambda vault: {"models": chatgpt_account.list_models(vault, profile)})
+
+
+@app.post("/api/v1/intelligence/chatgpt/analyze")
+def intelligence_chatgpt_analyze(request: Request, body: dict):
+    require_local_operator(request)
+    if set(body) != {"profile", "model", "analysis_type", "limit", "consent"}:
+        raise HTTPException(422, "invalid_fields")
+    profile = _account_profile(body["profile"])
+    model, kind, limit = body["model"], body["analysis_type"], body["limit"]
+    if body["consent"] is not True:
+        raise HTTPException(422, "explicit_analysis_consent_required")
+    if (not isinstance(model, str) or not 1 <= len(model) <= 200
+            or any(ord(c) < 32 or ord(c) == 127 for c in model)
+            or not isinstance(kind, str) or kind not in chatgpt_account.gpt_analysis.KINDS
+            or type(limit) is not int or not 1 <= limit <= 50):
+        raise HTTPException(422, "invalid_analysis_request")
+
+    def run(vault):
+        saved = chatgpt_account.analyze(
+            vault, DB, model=model, analysis_type=kind, limit=limit,
+            expected_profile=profile, license_check=_lic.is_allowed)
+        return {"analysis_id": saved["analysis_id"]}
+    return _account_action(run)
 
 
 @app.api_route("/api/v1/{legacy_path:path}",

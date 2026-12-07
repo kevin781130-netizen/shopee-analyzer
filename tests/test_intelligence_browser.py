@@ -299,6 +299,41 @@ class BrowserUITests(unittest.TestCase):
                             page.locator("#gpt-rows button").click()
                             expect(page.locator("#gpt-summary")).to_contain_text("onerror=alert(1)")
 
+
+                            # Browser account controls use mocked OAuth/model responses;
+                            # the saved report itself is read from the real SQLite database.
+                            profile = "d" * 32
+                            state = {"active": profile, "profiles": [{"profile_id": profile,
+                                     "email": "fixture@example.invalid", "connected": True, "sharing": True}]}
+                            with closing(sqlite3.connect(db)) as conn:
+                                saved_id = conn.execute("SELECT analysis_id FROM intelligence_gpt_analyses").fetchone()[0]
+                            calls = []
+                            page.route("**/api/v1/intelligence/chatgpt/sign-in",
+                                       lambda route: route.fulfill(json=state))
+                            page.route("**/api/v1/intelligence/chatgpt/models",
+                                       lambda route: route.fulfill(json={"models": [
+                                           {"slug": "fixture-model", "display_name": "Fixture model"}]}))
+
+                            def finish_analysis(route):
+                                calls.append(route.request.post_data_json)
+                                route.fulfill(json={"analysis_id": saved_id})
+                            page.route("**/api/v1/intelligence/chatgpt/analyze", finish_analysis)
+                            expect(page.locator("#chatgpt-signin")).to_be_enabled()
+                            page.locator("#chatgpt-signin").click()
+                            expect(page.locator("#chatgpt-profile")).to_have_value(profile)
+                            page.locator("#chatgpt-models").click()
+                            expect(page.locator("#chatgpt-model")).to_have_value("fixture-model")
+                            expect(page.locator("#chatgpt-run")).to_be_disabled()
+                            page.locator("#chatgpt-consent").check()
+                            page.locator("#chatgpt-run").click()
+                            expect(page.locator("#chatgpt-status")).to_contain_text("已保存報告")
+                            expect(page.locator("#gpt-detail")).to_be_visible()
+                            self.assertEqual(len(calls), 1)
+                            self.assertEqual(calls[0]["profile"], profile)
+                            self.assertEqual(calls[0]["model"], "fixture-model")
+                            self.assertIs(calls[0]["consent"], True)
+                            expect(page.locator("#chatgpt-run")).to_be_disabled()
+
                             self.assertEqual(external_requests, [], "UI must not contact external hosts")
                             self.assertEqual(page_errors, [], "uncaught browser JavaScript exceptions")
                             self.assertEqual(console_errors, [], "browser console errors")

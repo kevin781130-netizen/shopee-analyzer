@@ -51,6 +51,46 @@ class BackendTests(unittest.TestCase):
         self.assertIn("經本機操作員審查", self.client.get("/ui").text)
 
 
+    def test_chatgpt_account_routes_require_operator_and_consent(self):
+        from intelligence import chatgpt_account as account
+        base = "/api/v1/intelligence/chatgpt/"
+        profile = "b" * 32
+        headers = {"X-Operator-Token": "a" * 64, "Origin": "http://127.0.0.1:8002"}
+        body = {"profile": profile, "model": "fixture-model", "analysis_type": "margin",
+                "limit": 20, "consent": True}
+        with patch.object(account, "analyze", return_value={"analysis_id": "saved-fixture"}) as run:
+            self.assertEqual(self.client.post(base + "analyze", json=body).status_code, 403)
+            self.assertEqual(self.client.post(base + "analyze", headers=headers,
+                                             json=dict(body, consent=False)).status_code, 422)
+            self.assertEqual(self.client.post(base + "analyze", headers=headers,
+                                             json=dict(body, limit=True)).status_code, 422)
+            run.assert_not_called()
+            response = self.client.post(base + "analyze", headers=headers, json=body)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json(), {"analysis_id": "saved-fixture"})
+            self.assertEqual(run.call_args.kwargs["expected_profile"], profile)
+            self.assertEqual(run.call_args.kwargs["model"], "fixture-model")
+            self.assertEqual(run.call_count, 1)
+
+    def test_chatgpt_signin_status_models_are_local_operator_only(self):
+        from intelligence import chatgpt_account as account
+        base = "/api/v1/intelligence/chatgpt/"
+        headers = {"X-Operator-Token": "a" * 64, "Origin": "http://127.0.0.1:8002"}
+        profile = "c" * 32
+        state = {"active": profile, "profiles": [{"profile_id": profile,
+                 "email": "fixture@example.invalid", "connected": True, "sharing": True}]}
+        self.assertEqual(self.client.get(base + "status").status_code, 403)
+        with patch.object(account, "sign_in", return_value=state) as signin:
+            self.assertEqual(self.client.post(base + "sign-in", headers=headers,
+                                             json={"profile": None}).json(), state)
+            signin.assert_called_once()
+        with patch.object(account, "list_models", return_value=[
+                {"slug": "fixture-model", "display_name": "Fixture"}]) as models:
+            self.assertEqual(self.client.post(base + "models", headers=headers,
+                                             json={"profile": profile}).json()["models"][0]["slug"],
+                             "fixture-model")
+            self.assertEqual(models.call_args.args[1], profile)
+
     def test_gpt_report_readback_requires_operator(self):
         from intelligence.gpt_analysis import get_analysis_dataset, save_gpt_analysis
         now = datetime.now(timezone.utc)

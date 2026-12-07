@@ -313,9 +313,11 @@ def public_status(state):
     return {"active": state["active"], "profiles": profiles}
 
 
-def _active_token(vault):
+def _active_token(vault, expected_profile=None):
     with vault.locked():
         state = vault.read()
+        if expected_profile is not None and state["active"] != expected_profile:
+            raise AccountError("account_changed")
         record = state["profiles"].get(state["active"])
         if not record or not record.get("access_token"):
             raise AccountError("sign_in_required")
@@ -341,9 +343,11 @@ def select_profile(vault, profile_id):
         return public_status(state)
 
 
-def sign_out(vault):
+def sign_out(vault, expected_profile=None):
     with vault.locked():
         state = vault.read()
+        if expected_profile is not None and state["active"] != expected_profile:
+            raise AccountError("account_changed")
         record = state["profiles"].get(state["active"])
         confirmed = False
         if record and record.get("refresh_token"):
@@ -363,8 +367,14 @@ def sign_out(vault):
         return dict(public_status(state), remote_revocation_confirmed=confirmed)
 
 
-def list_models(vault):
-    body = _json_request(RESOURCE + "/models", token=_active_token(vault))
+def list_models(vault, expected_profile=None):
+    token = (_active_token(vault) if expected_profile is None
+             else _active_token(vault, expected_profile))
+    return _models_for_token(token)
+
+
+def _models_for_token(token):
+    body = _json_request(RESOURCE + "/models", token=token)
     models = body.get("models")
     if not isinstance(models, list):
         raise AccountError("invalid_model_catalog")
@@ -411,17 +421,22 @@ def _completed_text(response):
     raise AccountError("inference_not_completed")
 
 
-def analyze(vault, database, *, model, analysis_type, limit=20):
+def analyze(vault, database, *, model, analysis_type, limit=20,
+            expected_profile=None, license_check=None):
     """One explicitly requested account-funded computation and local write-back."""
-    if model not in {item["slug"] for item in list_models(vault)}:
-        raise AccountError("model_not_available")
     path = Path(database).resolve()
     if not path.is_file():
         raise AccountError("database_missing")
     # Reuse the existing license gate and persistent evidence service.
-    from .mcp_server import load_license_check
-    if not load_license_check()():
+    if license_check is None:
+        from .mcp_server import load_license_check
+        license_check = load_license_check()
+    if not license_check():
         raise AccountError("license_expired")
+    # One account grant for catalog and inference, even if another process switches profiles.
+    token = _active_token(vault, expected_profile)
+    if model not in {item["slug"] for item in _models_for_token(token)}:
+        raise AccountError("model_not_available")
     with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, timeout=5)) as conn:
         packet = gpt_analysis.get_analysis_dataset(conn, analysis_type=analysis_type,
                    now=datetime.now(timezone.utc), limit=limit)
@@ -440,7 +455,7 @@ def analyze(vault, database, *, model, analysis_type, limit=20):
         )
         payload = {"model": model, "instructions": instructions,
                    "input": json.dumps(packet, ensure_ascii=False), "store": False, "stream": True}
-        with _request(RESOURCE + "/responses", token=_active_token(vault),
+        with _request(RESOURCE + "/responses", token=token,
                       payload=payload, stream=True) as response:
             result = json.loads(_completed_text(response))
         return gpt_analysis.save_gpt_analysis(conn, request_id=uuid.uuid4().hex,
