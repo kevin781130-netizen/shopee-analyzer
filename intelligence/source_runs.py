@@ -4,7 +4,7 @@ import re
 import uuid
 
 
-ERROR_CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,79}\\Z")
+ERROR_CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,79}\Z")
 
 
 def _stamp(value=None):
