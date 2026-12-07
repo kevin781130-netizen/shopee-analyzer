@@ -11,8 +11,11 @@ import uuid
 from urllib.parse import urlsplit
 
 from .snapshot_store import decode_snapshot, init_snapshot_table, iter_latest
+from .selection import evaluate_profile, init_profiles
+from .pricing import NUMERIC_FIELDS
 
 SCHEMA_VERSION = 1
+DATASET_SCHEMA_VERSION = 2
 DATASET_TTL = timedelta(minutes=15)
 MAX_BYTES = 128 * 1024
 KINDS = frozenset(("market_research", "product_ranking", "pricing", "margin",
@@ -103,10 +106,10 @@ def init_gpt_analysis_tables(conn):
     """)
 
 
-def _project(row, now):
+def _project(row, now, *, max_age=timedelta(hours=24)):
     if row is None:
         return None
-    item = decode_snapshot(*row, now=now)
+    item = decode_snapshot(*row, now=now, max_age=max_age)
     if item is None:
         return None
     # Only allowlisted public observation fields. Never export the raw payload,
@@ -114,7 +117,8 @@ def _project(row, now):
     data = {key: item[key] for key in FIELDS}
     source = urlsplit(item["source_url"])
     data["source_origin"] = "https://" + source.hostname
-    data["freshness"] = "within_24h"
+    data["freshness"] = ("within_24h" if now - datetime.fromisoformat(item["observed_at"])
+                         <= timedelta(hours=24) else "historical")
     return data
 
 
@@ -126,12 +130,79 @@ def _latest(conn, product_id, now):
     return _project(row, now)
 
 
-def get_analysis_dataset(conn, *, analysis_type, now, limit=20, offset=0):
+
+def _history(conn, item, *, as_of, days, limit):
+    """Read bounded previous observations, using the original packet's window."""
+    window = timedelta(days=days)
+    rows = conn.execute("""
+        SELECT product_id, observed_at, payload FROM intelligence_snapshots
+        WHERE product_id=? AND observed_at>=? AND observed_at<?
+        ORDER BY observed_at DESC LIMIT ?
+    """, (item["product_id"], _stamp(as_of - window), item["observed_at"], limit + 1)).fetchall()
+    points = []
+    excluded = 0
+    for row in rows[:limit]:
+        projected = _project(row, as_of, max_age=window)
+        if projected is None:
+            excluded += 1
+        else:
+            points.append(projected)
+    return {"days": days, "limit": limit, "points": points, "excluded": excluded,
+            "has_more": len(rows) > limit,
+            "status": "available" if points else "unavailable"}
+
+
+def _reviewed_profile(conn, item, *, now):
+    row = conn.execute("SELECT payload FROM intelligence_profiles WHERE product_id=?",
+                       (item["product_id"],)).fetchone()
+    if row is None:
+        return {"status": "not_reviewed", "cost": None, "competition": None}
+    try:
+        profile = json.loads(row[0])
+        if not isinstance(profile, dict) or profile.get("product_id") != item["product_id"]:
+            raise ValueError("profile_identity_mismatch")
+        # Reuse the existing reviewed-profile gate. Its calculated ranking is not
+        # sent to the model: GPT receives the original numeric inputs instead.
+        evaluate_profile(conn, profile, now=now)
+        quote = profile["quote"]
+        cost = {"inputs": {key: quote[key] for key in NUMERIC_FIELDS},
+                "cost_as_of": _stamp(datetime.fromisoformat(quote["cost_as_of"])),
+                "currency": "TWD", "purchase_currency": "CNY",
+                "status": "operator_reviewed_scenario_not_actual_profit"}
+        competition = {"cohort": profile["cohort"], "comparable_count": profile["comparable_count"],
+                       "competition_as_of": _stamp(datetime.fromisoformat(profile["competition_as_of"])),
+                       "scope": "operator_reviewed_cohort_not_full_market"}
+        # Bind exact stored profile without transmitting arbitrary reference text.
+        profile_hash = _hash(_json(profile))
+        cost["evidence_id"] = "cost:" + profile_hash
+        competition["evidence_id"] = "competition:" + profile_hash
+        return {"status": "reviewed_current", "cost": cost, "competition": competition}
+    except (ValueError, TypeError, KeyError, ArithmeticError, AttributeError):
+        return {"status": "stale_or_ineligible", "cost": None, "competition": None}
+
+
+def _enrich(conn, item, *, as_of, now, history_days, history_limit):
+    return dict(item, history=_history(conn, item, as_of=as_of, days=history_days,
+                                       limit=history_limit),
+                reviewed_profile=_reviewed_profile(conn, item, now=now))
+
+
+def _evidence_ids(item):
+    allowed = {item["evidence_id"]}
+    allowed.update(point["evidence_id"] for point in item.get("history", {}).get("points", []))
+    profile = item.get("reviewed_profile", {})
+    for key in ("cost", "competition"):
+        if profile.get(key) is not None:
+            allowed.add(profile[key]["evidence_id"])
+    return allowed
+
+
+def get_analysis_dataset(conn, *, analysis_type, now, limit=20, offset=0,
+                         history_days=30, history_limit=5):
     """Persist the exact evidence packet returned to GPT, with explicit coverage.
 
-    Version 1 exports latest eligible observations only. Historical/cost data
-    are explicitly unavailable in this packet, not inferred or filled with zero.
-    The caller owns its connection; this operation uses one short transaction.
+    Version 2 includes bounded prior observations and current reviewed profiles.
+    Missing data remain unavailable, never inferred or filled with zero.
     """
     _kind(analysis_type)
     stamp = _stamp(now)
@@ -139,9 +210,14 @@ def get_analysis_dataset(conn, *, analysis_type, now, limit=20, offset=0):
         raise ValueError("invalid_limit")
     if type(offset) is not int or not 0 <= offset <= 10000:
         raise ValueError("invalid_offset")
+    if type(history_days) is not int or not 1 <= history_days <= 90:
+        raise ValueError("invalid_history_days")
+    if type(history_limit) is not int or not 1 <= history_limit <= 20:
+        raise ValueError("invalid_history_limit")
     with conn:
         conn.execute("BEGIN IMMEDIATE")
         init_snapshot_table(conn)
+        init_profiles(conn)
         init_gpt_analysis_tables(conn)
         items, total, excluded = [], 0, 0
         for row in iter_latest(conn):
@@ -150,11 +226,12 @@ def get_analysis_dataset(conn, *, analysis_type, now, limit=20, offset=0):
                 excluded += 1
                 continue
             if offset <= total < offset + limit:
-                items.append(item)
+                items.append(_enrich(conn, item, as_of=now, now=now,
+                                     history_days=history_days, history_limit=history_limit))
             total += 1
         next_offset = offset + len(items)
         packet = {
-            "schema_version": SCHEMA_VERSION,
+            "schema_version": DATASET_SCHEMA_VERSION,
             "analysis_type": analysis_type,
             "created_at": stamp,
             "expires_at": _stamp(now + DATASET_TTL),
@@ -166,12 +243,31 @@ def get_analysis_dataset(conn, *, analysis_type, now, limit=20, offset=0):
                 "limit": limit,
                 "has_more": next_offset < total,
                 "next_offset": next_offset if next_offset < total and next_offset <= 10000 else None,
+                "history_days": history_days, "history_limit": history_limit,
                 "history_included": False, "cost_inputs_included": False,
                 "competition_included": False,
                 "full_market_coverage": False,
             },
         }
-        raw = _json(packet)
+        # Retain a contiguous page and explicitly report byte-budget pagination.
+        # Never silently omit individual observations from an included product.
+        while True:
+            coverage = packet["coverage"]
+            next_offset = offset + len(items)
+            coverage.update(
+                has_more=next_offset < total,
+                next_offset=next_offset if next_offset < total and next_offset <= 10000 else None,
+                history_included=any(x["history"]["points"] for x in items),
+                cost_inputs_included=any(x["reviewed_profile"]["cost"] is not None for x in items),
+                competition_included=any(x["reviewed_profile"]["competition"] is not None for x in items),
+            )
+            try:
+                raw = _json(packet)
+                break
+            except ValueError as exc:
+                if str(exc) != "payload_too_large" or len(items) <= 1:
+                    raise
+                items.pop()
         fingerprint = _hash(raw)
         conn.execute("""
             INSERT OR IGNORE INTO intelligence_gpt_datasets(fingerprint, created_at, packet)
@@ -216,7 +312,11 @@ def _validate_result(result, packet):
         if pid not in available or pid in seen:
             raise ValueError("unknown_or_duplicate_product")
         seen.add(pid)
-        if item["evidence_ids"] != [available[pid]["evidence_id"]]:
+        evidence = _list(item["evidence_ids"], 23)
+        if (not all(isinstance(value, str) for value in evidence)
+                or len(set(evidence)) != len(evidence)
+                or available[pid]["evidence_id"] not in evidence
+                or not set(evidence) <= _evidence_ids(available[pid])):
             raise ValueError("evidence_mismatch")
         rank = item["rank"]
         if rank is not None:
@@ -263,8 +363,19 @@ def save_gpt_analysis(conn, *, request_id, dataset_fingerprint, analysis_type, r
             raise ValueError("stale_dataset")
         if not packet["items"]:
             raise ValueError("empty_dataset")
+        version = packet["schema_version"]
+        if version not in (1, DATASET_SCHEMA_VERSION):
+            raise ValueError("unsupported_schema_version")
+        if version == DATASET_SCHEMA_VERSION:
+            init_profiles(conn)
         for item in packet["items"]:
-            if _latest(conn, item["product_id"], now) != item:
+            latest = _latest(conn, item["product_id"], now)
+            if version == DATASET_SCHEMA_VERSION and latest is not None:
+                latest = _enrich(conn, latest,
+                                 as_of=datetime.fromisoformat(packet["created_at"]), now=now,
+                                 history_days=packet["coverage"]["history_days"],
+                                 history_limit=packet["coverage"]["history_limit"])
+            if latest != item:
                 raise ValueError("dataset_observation_changed")
         _validate_result(result, packet)
         analysis_id = uuid.uuid4().hex

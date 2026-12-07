@@ -29,7 +29,7 @@ SAFE_ERRORS = frozenset({
     "invalid_rank_sequence", "ranking_required", "request_id_conflict",
     "unknown_dataset", "analysis_type_mismatch", "stale_dataset",
     "empty_dataset", "dataset_observation_changed", "analysis_not_found",
-    "dataset_integrity_error",
+    "dataset_integrity_error", "invalid_history_days", "invalid_history_limit",
 })
 
 
@@ -79,7 +79,8 @@ def create_server(database, *, license_check=None, clock=None):
             "Save structured results only when requested by the user. "
             "Use the exact dataset fingerprint and evidence IDs, and a unique request ID. "
             "Never include credentials. Saved calculations are not independently verified. "
-            "Version 1 has latest observations only, not price history or reviewed cost profiles."
+            "Dataset v2 includes bounded prior observations and current reviewed cost/competition profiles when available. "
+            "Treat unavailable profiles as missing; cost inputs are estimates, not actual profit."
         ),
     )
 
@@ -103,14 +104,18 @@ def create_server(database, *, license_check=None, clock=None):
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                                               openWorldHint=False))
     def get_analysis_dataset(analysis_type: AnalysisType, limit: int = 20,
-                             offset: int = 0) -> dict[str, Any]:
+                             offset: int = 0, history_days: int = 30,
+                             history_limit: int = 5) -> dict[str, Any]:
         """Read a bounded, authorized product sample with fingerprint and expiry.
 
         A local evidence receipt is persisted. This is not a full market scan.
-        Missing sales are unknown, not zero. Fetch a fresh packet if it expires.
+        Includes prior observations (1-90 days, 1-20 per product) and reviewed
+        profiles when available. Respect history.has_more and coverage.next_offset.
+        Missing sales and costs are unknown, not zero. Fetch a fresh packet if it expires.
         """
         return invoke(lambda conn: gpt_analysis.get_analysis_dataset(
-            conn, analysis_type=analysis_type, now=current_time(), limit=limit, offset=offset))
+            conn, analysis_type=analysis_type, now=current_time(), limit=limit, offset=offset,
+            history_days=history_days, history_limit=history_limit))
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False,
                                               idempotentHint=True, openWorldHint=False))
@@ -119,7 +124,8 @@ def create_server(database, *, license_check=None, clock=None):
         """Append the host GPT's computed report, never modify raw observations.
 
         result: schema_version=1, summary, items, assumptions, risks.
-        Each item: product_id, evidence_ids (exact list from its observation),
+        Each item: product_id, evidence_ids (latest observation mandatory; also cite
+        only this product's supplied history/cost/competition evidence IDs),
         rank (integer or null), reason, recommendation, calculations.
         Each calculation: label, formula, inputs, output, unit.
         Each input: label, value, unit, basis (dataset/assumption/derived).

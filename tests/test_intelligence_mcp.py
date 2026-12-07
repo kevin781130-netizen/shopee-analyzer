@@ -60,6 +60,9 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                     packet = unpack(await session.call_tool("get_analysis_dataset", {
                         "analysis_type": "product_ranking",
                     }))
+                    self.assertEqual(packet["schema_version"], 2)
+                    self.assertEqual(packet["items"][0]["history"]["status"], "unavailable")
+                    self.assertIsNone(packet["items"][0]["reviewed_profile"]["cost"])
                     self.assertEqual(packet["items"][0]["price"], "120")
                     self.assertIsNone(packet["items"][0]["monthly_sales"])
                     self.assertNotIn("fixture-secret", repr(packet))

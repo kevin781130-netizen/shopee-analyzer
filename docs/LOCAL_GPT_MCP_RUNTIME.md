@@ -30,8 +30,14 @@ list_gpt_analyses. No shell, SQL, credentials, arbitrary URLs, or acquisition
 actions. Dataset retrieval persists a local evidence receipt. Report saving
 is append-only, idempotent, and uses the original analysis service.
 
-The dataset currently contains latest eligible observations only. No history,
-reviewed costs, or competitor profiles are included. Tool responses are sent
+Dataset schema v2 includes prior price/sales observations (1–90 days, at most
+20 per product, default 5), current reviewed numeric cost and comparable-count
+inputs, and hashed evidence references. A profile is included only if the
+existing selection review gate still passes; missing/stale profiles remain null.
+History is a local sample, and has_more indicates omitted prior observations.
+The report schema remains v1; old saved reports remain readable. Packet size
+is capped at 128 KiB with explicit page continuation. Changes to included
+observations or reviewed profiles invalidate pending writes. Tool responses are sent
 to the selected GPT host; local storage does not imply local model inference.
 Schema and reference checks do not independently verify model arithmetic.
 
@@ -41,5 +47,5 @@ Run python -m unittest discover -s tests -p test_intelligence_mcp.py -v.
 The protocol test starts the real STDIO server in a subprocess, initializes
 a client session, reads a fixture, writes a report, and rereads the same
 SQLite database after shutdown. This is not a real ChatGPT account test.
-UI report viewing, plugin packaging, and Windows sidecar EXE are separate
-release gates and remain pending.
+UI report viewing is implemented separately; plugin packaging, actual ChatGPT
+connection and Windows sidecar EXE remain release gates.

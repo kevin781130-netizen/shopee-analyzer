@@ -11,6 +11,8 @@ from intelligence.gpt_analysis import (
     get_analysis_dataset, get_gpt_analysis, list_gpt_analyses, save_gpt_analysis,
 )
 from intelligence.import_manual import import_manual
+from intelligence.pricing import NUMERIC_FIELDS
+from intelligence.selection import import_profiles
 
 
 class GPTAnalysisTests(unittest.TestCase):
@@ -131,6 +133,98 @@ class GPTAnalysisTests(unittest.TestCase):
         self.assertFalse(page2["coverage"]["has_more"])
         with self.assertRaises(ValueError):
             get_analysis_dataset(self.conn, analysis_type="market_research", now=self.now, limit=51)
+
+
+    def reviewed_fixture(self):
+        now = self.now + timedelta(minutes=1)
+        import_manual(self.conn, [dict(self.row, observed_at=now.isoformat(),
+                                      evidence_id="ev-2", sales_period="30d", sales=50)],
+                      now=now, attested=True)
+        quote = dict.fromkeys(NUMERIC_FIELDS, "0")
+        quote.update(sale_price="120", purchase_price_cny="60", fx_twd_per_cny="1",
+                     target_margin_pct="10", cost_reference="private-cost-secret",
+                     cost_as_of=now.isoformat())
+        profile = dict(product_id="item-1", cohort="sample", comparable_count=3,
+                       competition_reference="private-competition-secret",
+                       competition_as_of=now.isoformat(), snapshot_evidence_id="ev-2",
+                       snapshot_observed_at=now.isoformat(), quote=quote)
+        import_profiles(self.conn, [profile], now=now, attested=True)
+        return now, profile
+
+    def test_v2_history_and_reviewed_inputs_roundtrip(self):
+        now, _ = self.reviewed_fixture()
+        packet = get_analysis_dataset(self.conn, analysis_type="margin", now=now)
+        self.assertEqual(packet["schema_version"], 2)
+        self.assertTrue(packet["coverage"]["history_included"])
+        self.assertTrue(packet["coverage"]["cost_inputs_included"])
+        self.assertTrue(packet["coverage"]["competition_included"])
+        item = packet["items"][0]
+        self.assertEqual(item["history"]["points"][0]["evidence_id"], "ev-1")
+        self.assertIsNone(item["history"]["points"][0]["monthly_sales"])
+        profile = item["reviewed_profile"]
+        self.assertEqual(profile["cost"]["inputs"]["purchase_price_cny"], "60")
+        self.assertEqual(profile["competition"]["comparable_count"], 3)
+        self.assertNotIn("secret", repr(packet))
+        result = copy.deepcopy(self.result)
+        result["items"][0]["evidence_ids"] = [
+            "ev-2", "ev-1", profile["cost"]["evidence_id"],
+            profile["competition"]["evidence_id"],
+        ]
+        saved = self.save(request_id="v2", dataset_fingerprint=packet["dataset_fingerprint"],
+                          analysis_type="margin", result=result, now=now)
+        self.assertEqual(saved["dataset"]["items"][0], item)
+        self.assertFalse(saved["arithmetic_verified"])
+
+    def test_profile_change_invalidates_packet(self):
+        now, profile = self.reviewed_fixture()
+        packet = get_analysis_dataset(self.conn, analysis_type="margin", now=now)
+        profile["comparable_count"] = 4
+        import_profiles(self.conn, [profile], now=now, attested=True)
+        with self.assertRaisesRegex(ValueError, "dataset_observation_changed"):
+            self.save(dataset_fingerprint=packet["dataset_fingerprint"],
+                      analysis_type="margin", now=now)
+
+    def test_history_change_invalidates_packet(self):
+        now, _ = self.reviewed_fixture()
+        packet = get_analysis_dataset(self.conn, analysis_type="margin", now=now)
+        older = self.now - timedelta(minutes=1)
+        import_manual(self.conn, [dict(self.row, evidence_id="backfilled",
+                                      observed_at=older.isoformat())], now=now, attested=True)
+        with self.assertRaisesRegex(ValueError, "dataset_observation_changed"):
+            self.save(dataset_fingerprint=packet["dataset_fingerprint"],
+                      analysis_type="margin", now=now)
+
+    def test_history_bounds_and_stale_profile(self):
+        now, _ = self.reviewed_fixture()
+        older = self.now - timedelta(hours=1)
+        import_manual(self.conn, [dict(self.row, observed_at=older.isoformat(),
+                                      evidence_id="older")], now=now, attested=True)
+        packet = get_analysis_dataset(self.conn, analysis_type="margin", now=now, history_limit=1)
+        self.assertTrue(packet["items"][0]["history"]["has_more"])
+        with self.assertRaisesRegex(ValueError, "invalid_history_limit"):
+            get_analysis_dataset(self.conn, analysis_type="margin", now=now, history_limit=21)
+        with self.assertRaisesRegex(ValueError, "invalid_history_days"):
+            get_analysis_dataset(self.conn, analysis_type="margin", now=now, history_days=91)
+        later = now + timedelta(hours=25)
+        import_manual(self.conn, [dict(self.row, observed_at=later.isoformat(),
+                                      evidence_id="latest", sales_period="30d", sales=50)],
+                      now=later, attested=True)
+        packet = get_analysis_dataset(self.conn, analysis_type="margin", now=later)
+        self.assertEqual(packet["items"][0]["reviewed_profile"]["status"], "stale_or_ineligible")
+        self.assertIsNone(packet["items"][0]["reviewed_profile"]["cost"])
+        self.assertFalse(packet["coverage"]["cost_inputs_included"])
+        self.assertEqual(packet["items"][0]["history"]["points"][0]["freshness"], "historical")
+
+    def test_byte_budget_paginates_without_dropping_product_evidence(self):
+        # Each name is intentionally long, forcing a page below its requested limit.
+        rows = [dict(self.row, product_id="large-" + str(i), evidence_id="large-" + str(i),
+                     name="X" * 3000) for i in range(50)]
+        import_manual(self.conn, rows, now=self.now, attested=True)
+        page = get_analysis_dataset(self.conn, analysis_type="market_research",
+                                    now=self.now, limit=50)
+        self.assertLess(len(page["items"]), 50)
+        self.assertEqual(page["coverage"]["next_offset"], len(page["items"]))
+        self.assertTrue(page["coverage"]["has_more"])
 
 
 if __name__ == "__main__":
