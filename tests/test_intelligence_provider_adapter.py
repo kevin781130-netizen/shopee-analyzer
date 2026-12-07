@@ -11,13 +11,14 @@ from intelligence.provider_registry import (
     ProviderSpec,
     create_data_source,
 )
-from intelligence.snapshot_store import latest_prices
+from intelligence.snapshot_store import init_snapshot_table, latest_prices
 
 
 class ProviderAdapterTests(unittest.TestCase):
     def setUp(self):
         self.conn = sqlite3.connect(":memory:")
         self.addCleanup(self.conn.close)
+        init_snapshot_table(self.conn)
         self.now = datetime(2026, 12, 7, 2, 0, tzinfo=timezone.utc)
         self.endpoint = "https://feed.example.com/v1/products"
         self.allowed_hosts = {"feed.example.com"}
