@@ -46,3 +46,9 @@ MIT，見 LICENSE。原 donor README 歷史保留於基準 commit 1b6a36f10bc33e
 
 ## 一鍵實機驗收（離線）
 Windows：雙擊 Verify.bat；macOS：雙擊 Verify.command（或 bash Verify.command）。首次需要 PyPI 安裝專案內依賴、Playwright 與 Chromium 測試瀏覽器（Linux 另安裝瀏覽器系統相依套件）。輸出 .uat-evidence/<timestamp>/report.json、瀏覽器安裝及各組測試日誌。Headless Chromium 會實際操作本機 UI；驗收不讀寫正式 DB、不呼叫付費 API 或 LM Studio。系統預設瀏覽器整合、實際外部資料與真實帳號仍需另驗。詳見 [Knife 13](docs/INTELLIGENCE_KNIFE13.md)。
+
+## Windows x64 EXE（Beta）
+
+Windows 可攜式版本會以 GitHub Pre-release 發布。下載後解壓縮整個 `ShopeeAnalyzer` 資料夾，再執行 `ShopeeAnalyzer.exe`；不需要另裝 Python。SQLite 預設保存在 `%LOCALAPPDATA%\\ShopeeAnalyzer\\selekt.db`，API 憑證保存在 Windows Credential Manager。請勿只複製 EXE，更新程式時保留 LocalAppData 資料。
+
+版本限制、驗收範圍及安裝步驟見 [Windows Beta Release Notes](docs/RELEASE_NOTES_v0.1.0-beta.1.md)。下載入口：[GitHub Releases](https://github.com/kevin781130-netizen/shopee-analyzer/releases/tag/v0.1.0-beta.1)。
