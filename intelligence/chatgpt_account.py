@@ -238,6 +238,10 @@ def _browser_authorize(host_id, client_id, previous):
     outcome = {}
 
     class Callback(BaseHTTPRequestHandler):
+        def setup(self):
+            self.request.settimeout(3)
+            super().setup()
+
         def log_message(self, *_args):
             return
 
@@ -250,9 +254,14 @@ def _browser_authorize(host_id, client_id, previous):
                     self.path, state=state, client_id=client_id)
                 status = 200
                 message = b"Authorization received. Return to Shopee Analyzer."
-            except (AccountError, ValueError):
+            except AccountError as exc:
+                if str(exc) == "authorization_denied":
+                    outcome["error"] = "authorization_denied"
                 status = 400
                 message = b"Invalid or denied authorization."
+            except (ValueError, TypeError):
+                status = 400
+                message = b"Invalid authorization callback."
             self.send_response(status)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -272,6 +281,8 @@ def _browser_authorize(host_id, client_id, previous):
             listener.handle_request()
         if not outcome:
             raise AccountError("authorization_timeout")
+    if outcome.get("error"):
+        raise AccountError("authorization_denied")
     return outcome["code"], outcome["client"], verifier, nonce, redirect
 
 
@@ -402,6 +413,8 @@ def _completed_text(response):
         elif line == "" and data:
             event = json.loads("\n".join(data))
             data, event_size = [], 0
+            if not isinstance(event, dict):
+                raise AccountError("invalid_response")
             kind = event.get("type")
             if kind == "response.output_text.delta":
                 delta = event.get("delta")
@@ -412,12 +425,17 @@ def _completed_text(response):
                     raise AccountError("response_too_large")
                 parts.append(delta)
             elif kind in ("response.failed", "response.incomplete", "error"):
-                code = (event.get("response", {}).get("error") or {}).get("code")
+                details = event.get("response") or {}
+                error = details.get("error") or {} if isinstance(details, dict) else {}
+                code = event.get("code") or (error.get("code") if isinstance(error, dict) else None)
                 if code in ("subscription_sharing_usage_limit_exceeded", "subscription_sharing_usage_unavailable"):
                     raise AccountError(code)
                 raise AccountError("inference_not_completed")
             elif kind == "response.completed":
-                return "".join(parts)
+                text = "".join(parts)
+                if not text.strip():
+                    raise AccountError("empty_inference")
+                return text
     raise AccountError("inference_not_completed")
 
 
@@ -453,11 +471,16 @@ def analyze(vault, database, *, model, analysis_type, limit=20,
             "value, unit, basis (dataset/assumption/derived). Numeric values are decimal strings. "
             "Keep output bounded. Use Traditional Chinese for narrative."
         )
-        payload = {"model": model, "instructions": instructions,
-                   "input": json.dumps(packet, ensure_ascii=False), "store": False, "stream": True}
-        with _request(RESOURCE + "/responses", token=token,
-                      payload=payload, stream=True) as response:
-            result = json.loads(_completed_text(response))
+        payload = {"model": model, "input": [
+            {"role": "developer", "content": instructions},
+            {"role": "user", "content": json.dumps(packet, ensure_ascii=False)},
+        ], "store": False, "stream": True}
+        try:
+            with _request(RESOURCE + "/responses", token=token,
+                          payload=payload, stream=True) as response:
+                result = json.loads(_completed_text(response))
+        except (ValueError, OSError, UnicodeError, RecursionError) as exc:
+            raise AccountError("invalid_or_interrupted_inference") from None
         return gpt_analysis.save_gpt_analysis(conn, request_id=uuid.uuid4().hex,
             dataset_fingerprint=packet["dataset_fingerprint"], analysis_type=analysis_type,
             result=result, now=datetime.now(timezone.utc))

@@ -30,6 +30,11 @@ class ChatGPTAccountTests(unittest.TestCase):
             with self.assertRaises(account.AccountError):
                 account.parse_callback(path, state="s", client_id="issued")
 
+    def test_denied_callback_never_exchanges_code(self):
+        with self.assertRaisesRegex(account.AccountError, "authorization_denied"):
+            account.parse_callback("/auth/callback?state=s&error=access_denied",
+                                   state="s", client_id="dynamic_agent_client")
+
     def test_status_does_not_expose_secrets(self):
         status = account.public_status({"active": "p", "profiles": {"p": {
             "identity": {"email": "test@example.invalid"}, "access_token": "secret",
@@ -44,6 +49,10 @@ class ChatGPTAccountTests(unittest.TestCase):
         self.assertEqual(account._completed_text(sse(delta, {"type": "response.completed"})), "{}")
         with self.assertRaisesRegex(account.AccountError, "inference_not_completed"):
             account._completed_text(sse(delta))
+        with self.assertRaisesRegex(account.AccountError, "empty_inference"):
+            account._completed_text(sse({"type": "response.completed"}))
+        with self.assertRaisesRegex(account.AccountError, "subscription_sharing_usage_unavailable"):
+            account._completed_text(sse({"type": "error", "code": "subscription_sharing_usage_unavailable"}))
         with self.assertRaisesRegex(account.AccountError, "subscription_sharing_usage_limit_exceeded"):
             account._completed_text(sse({"type": "response.failed", "response": {
                 "error": {"code": "subscription_sharing_usage_limit_exceeded"}}}))

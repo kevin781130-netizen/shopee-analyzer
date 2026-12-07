@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import json
+from contextlib import closing
+from datetime import datetime, timezone
+import sqlite3
 import os
 from pathlib import Path
 import re
@@ -93,15 +96,24 @@ def main():
         raise SystemExit(f"EXE not found: {exe}")
 
     import keyring
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from intelligence.chatgpt_account import Vault, SERVICE
+    from intelligence.import_manual import import_manual
+    from intelligence.gpt_analysis import get_analysis_dataset, save_gpt_analysis
 
     with tempfile.TemporaryDirectory(prefix="shopee-exe-smoke-") as temp:
         data_dir = Path(temp) / "user-data"
         port = free_port()
         env = os.environ.copy()
+        env.pop("SELEKT_DB_PATH", None)
+        env["SELEKT_LICENSE_SECRET"] = ""
         env["SHOPEE_FEED_ALLOWED_HOSTS"] = "feed.example.com"
         env["PYTHONUTF8"] = "1"
         source_id = None
         account = None
+        vault = None
+        profile = "a" * 32
+        synthetic = "synthetic-oauth-access-token-not-real"
         try:
             proc, opener, base, token, page = start_and_wait(exe, port, data_dir, env)
             try:
@@ -138,6 +150,40 @@ def main():
                 assert BEARER_TOKEN.encode("utf-8") not in db_path.read_bytes(), "Credential leaked into SQLite"
                 stored = keyring.get_password(SERVICE_NAME, account)
                 assert stored and json.loads(stored)["bearer_token"] == BEARER_TOKEN
+                assert 'id="chatgpt-signin"' in page
+                prefix = base + "/api/v1/intelligence/chatgpt"
+                status, empty = request_json(opener, prefix + "/status", token=token)
+                assert status == 200 and empty["profiles"] == []
+                vault = Vault(data_dir)
+                with vault.locked():
+                    state = vault.read()
+                    state["active"] = profile
+                    state["profiles"][profile] = {
+                        "client_id": "fixture", "identity": {"email": "fixture@example.invalid"},
+                        "access_token": synthetic, "refresh_token": synthetic,
+                        "scopes": ["resource.invoke", "chatgpt.tokens.use.direct"],
+                        "expires_at": int(time.time()) + 3600,
+                    }
+                    vault.write(state)
+                status, session = request_json(opener, prefix + "/status", token=token)
+                assert status == 200 and session["active"] == profile
+                assert session["profiles"][0]["sharing"] is True
+                assert synthetic not in json.dumps(session)
+                assert synthetic.encode() not in vault.path.read_bytes()
+                assert synthetic.encode() not in db_path.read_bytes()
+                now = datetime.now(timezone.utc)
+                with closing(sqlite3.connect(db_path)) as conn:
+                    import_manual(conn, [dict(product_id="fixture", name="fixture", price="100",
+                        source_url="https://example.invalid/item", evidence_id="fixture",
+                        observed_at=now.isoformat(), sales_period="unknown", sales=None)],
+                        now=now, attested=True)
+                    packet = get_analysis_dataset(conn, analysis_type="pricing", now=now)
+                    saved = save_gpt_analysis(conn, request_id="packaged-fixture",
+                        dataset_fingerprint=packet["dataset_fingerprint"], analysis_type="pricing",
+                        now=now, result={"schema_version": 1, "summary": "Synthetic report",
+                        "assumptions": [], "risks": ["fixture only"], "items": [{
+                            "product_id": "fixture", "evidence_ids": ["fixture"], "rank": None,
+                            "reason": "fixture", "recommendation": "review", "calculations": []}]})
             finally:
                 stop_process(proc)
 
@@ -149,11 +195,22 @@ def main():
                 )
                 assert status == 200 and sources["total"] == 1
                 assert sources["data"][0]["source_id"] == source_id
+                status, session = request_json(opener, base + "/api/v1/intelligence/chatgpt/status", token=token)
+                assert status == 200 and session["active"] == profile
+                assert synthetic not in json.dumps(session)
+                status, report = request_json(opener, base + "/api/v1/intelligence/gpt/analyses/" +
+                                              saved["analysis_id"], token=token)
+                assert status == 200 and report["result"]["summary"] == "Synthetic report"
                 stored = keyring.get_password(SERVICE_NAME, account)
                 assert stored and json.loads(stored)["bearer_token"] == BEARER_TOKEN
             finally:
                 stop_process(proc)
         finally:
+            if vault:
+                try:
+                    keyring.delete_password(SERVICE, vault.account)
+                except keyring.errors.PasswordDeleteError:
+                    pass
             if account:
                 try:
                     keyring.delete_password(SERVICE_NAME, account)

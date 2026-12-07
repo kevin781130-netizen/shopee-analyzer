@@ -1,0 +1,70 @@
+name: ChatGPT Windows candidate
+on:
+  push:
+    branches:
+      - feat/shopee-local-gpt-mcp-20261207
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install build and acceptance dependencies
+        run: |
+          python -m pip install -r selekt/selekt-frontend/requirements.txt -r requirements-uat.txt pyinstaller==6.15.0
+          python -m pip check
+      - name: Offline acceptance before packaging
+        run: python -m intelligence.uat
+      - name: Build Windows x64 candidate
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onedir --console `
+            --name ShopeeAnalyzer `
+            --distpath dist --workpath build --specpath . `
+            --paths "selekt/selekt-frontend" --paths "." `
+            --add-data "selekt/selekt-frontend/main.py;." `
+            --add-data "selekt/selekt-frontend/license.py;." `
+            --add-data "selekt/selekt-frontend/intelligence.html;." `
+            --add-data "selekt/selekt-frontend/i18n.js;." `
+            --hidden-import license `
+            --collect-submodules intelligence `
+            --collect-submodules keyring.backends `
+            --collect-all keyring --copy-metadata keyring `
+            --collect-all fastapi --collect-all starlette `
+            --collect-all uvicorn --collect-all pydantic `
+            --collect-all win32ctypes --collect-all jwt --collect-all cryptography `
+            --collect-all mcp `
+            packaging/windows_launcher.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item LICENSE "dist/ShopeeAnalyzer/LICENSE.txt"
+          Copy-Item docs/CHATGPT_ACCOUNT_INTEGRATION.md "dist/ShopeeAnalyzer/CHATGPT_ACCOUNT_INTEGRATION.md"
+      - name: Packaged offline smoke test
+        run: python packaging/smoke_test_windows.py dist/ShopeeAnalyzer/ShopeeAnalyzer.exe
+      - name: Archive candidate with checksum
+        shell: pwsh
+        run: |
+          $short = $env:GITHUB_SHA.Substring(0,12)
+          $archive = "ShopeeAnalyzer-Windows-x64-ChatGPT-UAT-$short.zip"
+          Compress-Archive -Path "dist/ShopeeAnalyzer" -DestinationPath $archive -CompressionLevel Optimal
+          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $archive" | Set-Content "$archive.sha256" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shopee-chatgpt-windows-candidate
+          path: |
+            ShopeeAnalyzer-Windows-x64-ChatGPT-UAT-*.zip
+            ShopeeAnalyzer-Windows-x64-ChatGPT-UAT-*.zip.sha256
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shopee-chatgpt-windows-acceptance
+          path: .uat-evidence/
+          include-hidden-files: true
+          if-no-files-found: ignore
