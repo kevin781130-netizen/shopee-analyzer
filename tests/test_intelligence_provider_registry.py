@@ -189,7 +189,7 @@ class ProviderRegistryTests(unittest.TestCase):
         )
         self.assertEqual(sum(item["credentials_configured"] for item in sources), 1)
         self.assertNotIn("top-secret", repr(sources))
-        self.assertNotIn("credentials", repr(sources))
+        self.assertNotIn("'bearer_token':", repr(sources))
 
     def test_public_feed_can_be_created_without_credentials(self):
         source = self.create()
