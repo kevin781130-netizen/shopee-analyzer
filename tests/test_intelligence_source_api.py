@@ -92,6 +92,11 @@ class SourceManagementAPITests(unittest.TestCase):
         self.assertEqual(
             self.client.get("/api/v1/intelligence/sources").status_code, 403
         )
+        originless_read = self.client.get(
+            "/api/v1/intelligence/sources",
+            headers={"X-Operator-Token": TOKEN},
+        )
+        self.assertEqual(originless_read.status_code, 200)
         bad_origin = dict(self.headers, Origin="http://attacker.example")
         self.assertEqual(
             self.client.get(
