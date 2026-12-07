@@ -276,7 +276,7 @@ quoteForm.addEventListener('submit',async e=>{
   e.preventDefault();quoteResult.replaceChildren();quoteStatus.textContent=labelUI("計算中…");
   try{
     const body=Object.fromEntries(new FormData(quoteForm));
-    const decimalPattern=/^[0-9]{1,10}(?:\\.[0-9]{1,6})?$/;
+    const decimalPattern=/^[0-9]{1,10}(?:\.[0-9]{1,6})?$/;
     for(const [field] of inputs){
       if(!decimalPattern.test(body[field]||'')){
         quoteStatus.textContent=labelUI("試算失敗：")+errorUI(field+": decimal string required (max 10 integer and 6 fractional digits)");
