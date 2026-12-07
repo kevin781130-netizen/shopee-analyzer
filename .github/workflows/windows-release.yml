@@ -11,8 +11,8 @@ permissions:
 jobs:
   acceptance:
     if: contains(github.event.head_commit.message, '[publish-release]')
-    name: Offline acceptance (\${{ matrix.os }}, Python \${{ matrix.python }})
-    runs-on: \${{ matrix.os }}
+    name: Offline acceptance (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: \${{ matrix.python }}
+          python-version: ${{ matrix.python }}
       - name: Install test dependencies
         run: python -m pip install -r selekt/selekt-frontend/requirements.txt -r requirements-uat.txt
       - name: Run offline acceptance
@@ -35,7 +35,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: release-acceptance-\${{ matrix.os }}-\${{ matrix.python }}
+          name: release-acceptance-${{ matrix.os }}-${{ matrix.python }}
           path: .uat-evidence/
           include-hidden-files: true
           if-no-files-found: ignore
@@ -58,24 +58,24 @@ jobs:
       - name: Build portable onedir application
         shell: pwsh
         run: |
-          python -m PyInstaller --noconfirm --clean --onedir --console \`
-            --name ShopeeAnalyzer \`
-            --distpath dist \`
-            --workpath build \`
-            --specpath build \`
-            --paths "selekt/selekt-frontend" \`
-            --paths "." \`
-            --add-data "selekt/selekt-frontend/intelligence.html;." \`
-            --add-data "selekt/selekt-frontend/i18n.js;." \`
-            --hidden-import license \`
-            --collect-submodules intelligence \`
-            --collect-submodules keyring.backends \`
-            --collect-all keyring \`
-            --collect-all fastapi \`
-            --collect-all starlette \`
-            --collect-all uvicorn \`
-            --collect-all pydantic \`
-            --collect-all win32ctypes \`
+          python -m PyInstaller --noconfirm --clean --onedir --console `
+            --name ShopeeAnalyzer `
+            --distpath dist `
+            --workpath build `
+            --specpath build `
+            --paths "selekt/selekt-frontend" `
+            --paths "." `
+            --add-data "selekt/selekt-frontend/intelligence.html;." `
+            --add-data "selekt/selekt-frontend/i18n.js;." `
+            --hidden-import license `
+            --collect-submodules intelligence `
+            --collect-submodules keyring.backends `
+            --collect-all keyring `
+            --collect-all fastapi `
+            --collect-all starlette `
+            --collect-all uvicorn `
+            --collect-all pydantic `
+            --collect-all win32ctypes `
             packaging/windows_launcher.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item LICENSE "dist/ShopeeAnalyzer/LICENSE.txt"
@@ -93,7 +93,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v0.1.0-beta.1
-          target_commitish: \${{ github.sha }}
+          target_commitish: ${{ github.sha }}
           name: Shopee Analyzer v0.1.0-beta.1 — Windows x64
           body_path: docs/RELEASE_NOTES_v0.1.0-beta.1.md
           prerelease: true
