@@ -221,7 +221,7 @@ class BrowserUITests(unittest.TestCase):
                             source_row.locator("button").nth(0).click()
                             expect(page.locator("#source-status")).to_contain_text("採集成功")
                             expect(page.locator("#source-history-rows tr")).to_have_count(1)
-                            expect(page.locator("#source-history-rows tr").first).to_contain_text("success")
+                            expect(page.locator("#source-history-rows tr").first).to_contain_text("採集成功")
                             expect(page.locator("#source-history-rows tr").first).to_contain_text("1")
 
                             source_row = page.locator("#source-rows tr").first
