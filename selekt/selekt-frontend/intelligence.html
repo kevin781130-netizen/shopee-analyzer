@@ -276,6 +276,19 @@ quoteForm.addEventListener('submit',async e=>{
   e.preventDefault();quoteResult.replaceChildren();quoteStatus.textContent=labelUI("計算中…");
   try{
     const body=Object.fromEntries(new FormData(quoteForm));
+    const decimalPattern=/^[0-9]{1,10}(?:\\.[0-9]{1,6})?$/;
+    for(const [field] of inputs){
+      if(!decimalPattern.test(body[field]||'')){
+        quoteStatus.textContent=labelUI("試算失敗：")+errorUI(field+": decimal string required (max 10 integer and 6 fractional digits)");
+        return;
+      }
+    }
+    const combinedRate=["platform_fee_pct","payment_fee_pct","tax_pct","target_margin_pct"]
+      .reduce((total,field)=>total+Number(body[field]),0);
+    if(combinedRate>=100){
+      quoteStatus.textContent=labelUI("試算失敗：")+errorUI("combined percentage fees and target margin must be below 100%");
+      return;
+    }
     body.cost_as_of=new Date(body.cost_as_of).toISOString();
     const r=await fetch('/api/v1/intelligence/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const d=await r.json();if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:labelUI("輸入資料不正確"));
