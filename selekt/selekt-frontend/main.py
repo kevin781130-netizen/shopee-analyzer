@@ -245,14 +245,14 @@ def _source_refresh_error_code(exc):
 
 @app.get("/api/v1/intelligence/providers")
 def intelligence_providers(request: Request):
-    require_local_operator(request, require_json=False)
+    require_local_operator(request, require_json=False, require_origin=False)
     providers = DEFAULT_REGISTRY.list()
     return {"data": providers, "total": len(providers)}
 
 
 @app.get("/api/v1/intelligence/sources")
 def intelligence_sources(request: Request):
-    require_local_operator(request, require_json=False)
+    require_local_operator(request, require_json=False, require_origin=False)
     with get_conn() as conn:
         sources = list_data_sources(conn)
     return {"data": sources, "total": len(sources)}
@@ -270,7 +270,7 @@ def intelligence_source_create(request: Request, body: dict):
 
 @app.get("/api/v1/intelligence/sources/{source_id}")
 def intelligence_source_get(source_id: str, request: Request):
-    require_local_operator(request, require_json=False)
+    require_local_operator(request, require_json=False, require_origin=False)
     try:
         with get_conn() as conn:
             return get_data_source(conn, source_id)
@@ -349,7 +349,7 @@ def intelligence_source_runs(
     request: Request,
     limit: int = Query(50, ge=1, le=100),
 ):
-    require_local_operator(request, require_json=False)
+    require_local_operator(request, require_json=False, require_origin=False)
     try:
         with get_conn() as conn:
             get_data_source(conn, source_id)
