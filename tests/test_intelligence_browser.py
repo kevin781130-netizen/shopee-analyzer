@@ -183,7 +183,7 @@ class BrowserUITests(unittest.TestCase):
                             if not page.locator("#operator-panel").evaluate("(element) => element.open"):
                                 page.locator("#operator-panel > summary").click()
                             page.locator("#source-management summary").click()
-                            expect(page.locator("#source-provider option[value='shopee_open_platform']")).to_be_disabled()
+                            expect(page.locator("#source-provider option[value='shopee_open_platform']")).to_have_attribute("disabled", "")
                             page.locator("#source-name").fill("Browser authorized feed")
                             page.locator("#source-endpoint").fill("https://feed.example.com/v1/products")
                             page.locator("#source-authorization").fill("browser-fixture-permission")
