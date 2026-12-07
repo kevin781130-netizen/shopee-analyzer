@@ -33,13 +33,24 @@ jobs:
             --add-data "selekt/selekt-frontend/intelligence.html;." `
             --add-data "selekt/selekt-frontend/i18n.js;." `
             --hidden-import license `
-            --collect-submodules intelligence `
+            --hidden-import intelligence.snapshot_store `
+            --hidden-import intelligence.selection `
+            --hidden-import intelligence.pricing `
+            --hidden-import intelligence.price_history `
+            --hidden-import intelligence.ai_provider `
+            --hidden-import intelligence.operator_import `
+            --hidden-import intelligence.import_manual `
+            --hidden-import intelligence.gpt_analysis `
+            --hidden-import intelligence.provider_registry `
+            --hidden-import intelligence.provider_adapter `
+            --hidden-import intelligence.source_runs `
+            --hidden-import intelligence.chatgpt_account `
             --collect-submodules keyring.backends `
             --collect-all keyring --copy-metadata keyring `
             --collect-all fastapi --collect-all starlette `
             --collect-all uvicorn --collect-all pydantic `
             --collect-all win32ctypes --collect-all jwt --collect-all cryptography `
-            --collect-all mcp `
+            --exclude-module mcp --exclude-module intelligence.mcp_server `
             packaging/windows_launcher.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item LICENSE "dist/ShopeeAnalyzer/LICENSE.txt"

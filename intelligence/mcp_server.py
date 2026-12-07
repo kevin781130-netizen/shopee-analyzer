@@ -2,7 +2,6 @@
 import argparse
 from contextlib import closing
 from datetime import datetime, timezone
-import importlib.util
 import os
 from pathlib import Path
 import sqlite3
@@ -14,6 +13,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from . import gpt_analysis
+from .license_bridge import load_license_check
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "selekt" / "selekt-frontend"
@@ -51,17 +51,6 @@ def resolve_database(explicit=None):
     if not path.is_file():
         raise ValueError("database_missing_start_app_first")
     return path
-
-
-def load_license_check():
-    """Use the exact same license implementation as the desktop backend."""
-    path = (Path(sys._MEIPASS) if getattr(sys, "frozen", False) else FRONTEND) / "license.py"
-    spec = importlib.util.spec_from_file_location("_shopee_mcp_license", path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError("license_module_unavailable")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.is_allowed
 
 
 def create_server(database, *, license_check=None, clock=None):

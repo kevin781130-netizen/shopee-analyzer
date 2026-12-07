@@ -447,7 +447,7 @@ def analyze(vault, database, *, model, analysis_type, limit=20,
         raise AccountError("database_missing")
     # Reuse the existing license gate and persistent evidence service.
     if license_check is None:
-        from .mcp_server import load_license_check
+        from .license_bridge import load_license_check
         license_check = load_license_check()
     if not license_check():
         raise AccountError("license_expired")

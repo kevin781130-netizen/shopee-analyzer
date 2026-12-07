@@ -9,6 +9,23 @@ from intelligence import chatgpt_account as account
 
 
 class ChatGPTAccountTests(unittest.TestCase):
+    def test_license_loader_independent_of_mcp(self):
+        import os
+        import subprocess
+        import sys
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        script = (
+            "import sys; sys.modules['mcp'] = None; "
+            "from intelligence.license_bridge import load_license_check; "
+            "from intelligence.chatgpt_account import analyze; "
+            "assert load_license_check()()"
+        )
+        env = dict(os.environ, SELEKT_LICENSE_SECRET="")
+        result = subprocess.run([sys.executable, "-c", script], cwd=root,
+                                env=env, capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_authorize_contract(self):
         url = account.authorization_url(host_id="urn:uuid:fixture",
             client_id="dynamic_agent_client", redirect_uri="http://127.0.0.1:1234/auth/callback",
