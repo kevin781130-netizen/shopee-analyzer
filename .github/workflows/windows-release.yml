@@ -1,0 +1,104 @@
+name: Windows EXE Release
+
+on:
+  push:
+    branches:
+      - feat/shopee-multi-api-20261207
+
+permissions:
+  contents: write
+
+jobs:
+  acceptance:
+    if: contains(github.event.head_commit.message, '[publish-release]')
+    name: Offline acceptance (\${{ matrix.os }}, Python \${{ matrix.python }})
+    runs-on: \${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, python: '3.12'}
+          - {os: windows-latest, python: '3.13'}
+          - {os: macos-latest, python: '3.13'}
+          - {os: macos-15-intel, python: '3.12'}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: \${{ matrix.python }}
+      - name: Install test dependencies
+        run: python -m pip install -r selekt/selekt-frontend/requirements.txt -r requirements-uat.txt
+      - name: Run offline acceptance
+        run: python -m intelligence.uat
+      - name: Upload acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-acceptance-\${{ matrix.os }}-\${{ matrix.python }}
+          path: .uat-evidence/
+          include-hidden-files: true
+          if-no-files-found: ignore
+
+  windows-exe:
+    if: contains(github.event.head_commit.message, '[publish-release]')
+    name: Build and smoke-test Windows x64 EXE
+    needs: acceptance
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install application and build dependencies
+        run: |
+          python -m pip install -r selekt/selekt-frontend/requirements.txt
+          python -m pip install pyinstaller==6.15.0
+      - name: Build portable onedir application
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onedir --console \`
+            --name ShopeeAnalyzer \`
+            --distpath dist \`
+            --workpath build \`
+            --specpath build \`
+            --paths "selekt/selekt-frontend" \`
+            --paths "." \`
+            --add-data "selekt/selekt-frontend/intelligence.html;." \`
+            --add-data "selekt/selekt-frontend/i18n.js;." \`
+            --hidden-import license \`
+            --collect-submodules intelligence \`
+            --collect-submodules keyring.backends \`
+            --collect-all keyring \`
+            --collect-all fastapi \`
+            --collect-all starlette \`
+            --collect-all uvicorn \`
+            --collect-all pydantic \`
+            --collect-all win32ctypes \`
+            packaging/windows_launcher.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item LICENSE "dist/ShopeeAnalyzer/LICENSE.txt"
+          Copy-Item docs/RELEASE_NOTES_v0.1.0-beta.1.md "dist/ShopeeAnalyzer/RELEASE_NOTES.txt"
+      - name: Verify packaged EXE, SQLite persistence and Credential Manager
+        run: python packaging/smoke_test_windows.py dist/ShopeeAnalyzer/ShopeeAnalyzer.exe
+      - name: Archive portable application and checksum
+        shell: pwsh
+        run: |
+          $archive = "ShopeeAnalyzer-Windows-x64-v0.1.0-beta.1.zip"
+          Compress-Archive -Path "dist/ShopeeAnalyzer" -DestinationPath $archive -CompressionLevel Optimal
+          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $archive" | Set-Content "$archive.sha256" -Encoding ascii
+      - name: Publish GitHub pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.0-beta.1
+          target_commitish: \${{ github.sha }}
+          name: Shopee Analyzer v0.1.0-beta.1 — Windows x64
+          body_path: docs/RELEASE_NOTES_v0.1.0-beta.1.md
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            ShopeeAnalyzer-Windows-x64-v0.1.0-beta.1.zip
+            ShopeeAnalyzer-Windows-x64-v0.1.0-beta.1.zip.sha256
