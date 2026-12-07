@@ -64,7 +64,7 @@ jobs:
             --name ShopeeAnalyzer `
             --distpath dist `
             --workpath build `
-            --specpath build `
+            --specpath . `
             --paths "selekt/selekt-frontend" `
             --paths "." `
             --add-data "selekt/selekt-frontend/main.py;." `
