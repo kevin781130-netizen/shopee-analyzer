@@ -195,10 +195,34 @@ class BrowserUITests(unittest.TestCase):
                             expect(source_row).to_contain_text("Browser authorized feed")
                             expect(source_row).to_contain_text("Authorized JSON Feed")
 
+                            observed_run = {
+                                "run_id": "browser-refresh-run",
+                                "source_id": "browser-source",
+                                "provider_key": "authorized_json_feed",
+                                "status": "success",
+                                "started_at": datetime.now(timezone.utc).isoformat(),
+                                "completed_at": datetime.now(timezone.utc).isoformat(),
+                                "inserted": 1,
+                                "unchanged": 0,
+                                "error_code": None,
+                            }
+                            page.route(
+                                "**/api/v1/intelligence/sources/*/refresh",
+                                lambda route: route.fulfill(status=200, json={
+                                    "status": "success", "run": observed_run
+                                }),
+                            )
+                            page.route(
+                                "**/api/v1/intelligence/sources/*/runs*",
+                                lambda route: route.fulfill(status=200, json={
+                                    "data": [observed_run], "total": 1
+                                }),
+                            )
                             source_row.locator("button").nth(0).click()
-                            expect(page.locator("#source-status")).to_contain_text("feed_contract_rejected")
+                            expect(page.locator("#source-status")).to_contain_text("採集成功")
                             expect(page.locator("#source-history-rows tr")).to_have_count(1)
-                            expect(page.locator("#source-history-rows tr").first).to_contain_text("feed_contract_rejected")
+                            expect(page.locator("#source-history-rows tr").first).to_contain_text("success")
+                            expect(page.locator("#source-history-rows tr").first).to_contain_text("1")
 
                             source_row = page.locator("#source-rows tr").first
                             source_row.locator("button").nth(1).click()
