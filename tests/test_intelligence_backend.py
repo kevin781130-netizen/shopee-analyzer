@@ -36,7 +36,11 @@ class BackendTests(unittest.TestCase):
     def test_no_seed_legacy_block_and_no_public_write(self):
         with closing(sqlite3.connect(self.db)) as conn:
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-            self.assertEqual(tables, {"intelligence_snapshots", "intelligence_profiles", "intelligence_ai_settings"})
+            self.assertEqual(tables, {
+                "intelligence_snapshots", "intelligence_profiles",
+                "intelligence_ai_settings", "intelligence_data_sources",
+                "intelligence_data_source_runs",
+            })
         self.assertEqual(self.client.get("/api/v1/intelligence/snapshots").json()["total"], 0)
         for path in ("products", "dashboard/summary", "radar/categories", "trend/ranking",
                      "competitors/list", "profit/exchange_rate"):
