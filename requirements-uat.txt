@@ -1,3 +1,4 @@
 httpx==0.28.1
 playwright==1.48.0
 -r requirements-mcp.txt
+-r requirements-chatgpt.txt

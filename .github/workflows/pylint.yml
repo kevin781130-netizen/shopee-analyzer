@@ -10,5 +10,5 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install pylint -r selekt/selekt-frontend/requirements.txt -r requirements-mcp.txt
+      - run: python -m pip install pylint -r selekt/selekt-frontend/requirements.txt -r requirements-mcp.txt -r requirements-chatgpt.txt
       - run: python -m pylint --errors-only intelligence
