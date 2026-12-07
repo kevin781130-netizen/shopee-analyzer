@@ -180,6 +180,8 @@ class BrowserUITests(unittest.TestCase):
                             page.reload(wait_until="networkidle")
                             expect(page.locator("#ai-model")).to_have_value("browser-fixture-model")
 
+                            if not page.locator("#operator-panel").evaluate("(element) => element.open"):
+                                page.locator("#operator-panel > summary").click()
                             page.locator("#source-management summary").click()
                             expect(page.locator("#source-provider option[value='shopee_open_platform']")).to_be_disabled()
                             page.locator("#source-name").fill("Browser authorized feed")
