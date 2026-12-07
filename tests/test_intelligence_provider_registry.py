@@ -187,7 +187,7 @@ class ProviderRegistryTests(unittest.TestCase):
             {item["provider_key"] for item in sources},
             {"authorized_json_feed", "licensed_json_feed"},
         )
-        self.assertTrue(sources[0]["credentials_configured"])
+        self.assertEqual(sum(item["credentials_configured"] for item in sources), 1)
         self.assertNotIn("top-secret", repr(sources))
         self.assertNotIn("credentials", repr(sources))
 
