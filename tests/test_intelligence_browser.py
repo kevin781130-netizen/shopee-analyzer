@@ -69,7 +69,7 @@ class BrowserUITests(unittest.TestCase):
                             page.route("**/favicon.ico",
                                        lambda route: route.fulfill(status=204, body=""))
                             page.goto(base + "/ui", wait_until="networkidle", timeout=30000)
-                            page.locator("#operator-panel summary").click()
+                            page.locator("#operator-panel > summary").click()
     
                             expect(page.get_by_role("heading", name="蝦皮智慧選品")).to_be_visible()
                             expect(page.locator("#operator-panel")).to_be_visible()
