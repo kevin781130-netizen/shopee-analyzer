@@ -36,15 +36,19 @@ def operator_page_token(request):
     return token if _local(request) and TOKEN_RE.fullmatch(token) else ""
 
 
-def require_local_operator(request, *, require_json=True):
-    """Authenticate same-origin loopback operator actions; GETs need no JSON body."""
+def require_local_operator(request, *, require_json=True, require_origin=True):
+    """Authenticate loopback operator actions; safe reads may omit Origin."""
     token = operator_page_token(request)
     if not token:
         raise HTTPException(403, "local operator import disabled")
     host = request.headers.get("host", "")
     supplied = request.headers.get("x-operator-token", "")
-    if (request.headers.get("origin") != "http://" + host
-            or not TOKEN_RE.fullmatch(supplied) or not hmac.compare_digest(token, supplied)):
+    origin = request.headers.get("origin")
+    expected_origin = "http://" + host
+    if ((require_origin and origin != expected_origin)
+            or (origin is not None and origin != expected_origin)
+            or not TOKEN_RE.fullmatch(supplied)
+            or not hmac.compare_digest(token, supplied)):
         raise HTTPException(403, "local operator authorization required")
     if (require_json
             and request.headers.get("content-type", "").split(";")[0].strip().lower()
