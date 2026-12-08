@@ -8,8 +8,8 @@
 <p><label><input id="operator-attest" type="checkbox" required> 我已審查全部資料及證據，並確認有權使用。</label></p>
 <button>匯入</button></form><p id="operator-status" role="status"></p><p>先匯入商品，再匯入對應成本與競品資料。JSON 欄位格式見專案 README。</p>
 <hr><details id="source-management"><summary>管理資料來源 API</summary>
-<p>此介面僅支援符合 normalized JSON v1 契約的授權 HTTPS Feed。蝦皮 Open Platform 原生 Adapter 尚未完成，不能直接採集蝦皮全站。</p>
-<p>採集前請將端點的精確 DNS 主機名加入啟動環境變數 SHOPEE_FEED_ALLOWED_HOSTS（不可使用萬用字元），再重新啟動程式。例如：SHOPEE_FEED_ALLOWED_HOSTS=api.provider.example。更新間隔目前只保存設定，不會自動排程。</p>
+<p>支援授權 Feed、Nexscope 待審查詢及選用的 Shopee 店鋪 API。資料僅涵蓋授權樣本。</p>
+<p>通用 Feed 須在啟動前設定 SHOPEE_FEED_ALLOWED_HOSTS 精確主機名。排程預設關閉；Nexscope 排程須另核准付費次數。</p>
 <form id="source-form">
 <p><label>資料來源名稱 <input id="source-name" required maxlength="120" autocomplete="off"></label></p>
 <p><label>Provider <select id="source-provider" required></select></label></p>
@@ -26,6 +26,7 @@
 <p id="source-status" role="status"></p>
 <button id="source-reload" type="button">重新載入資料來源</button>
 <div class="scroll"><table><thead><tr><th>資料來源</th><th>端點</th><th>狀態</th><th>憑證</th><th>間隔</th><th>操作</th></tr></thead><tbody id="source-rows"></tbody></table></div>
+<section id="nexscope-review" aria-live="polite"></section>
 <h3>採集紀錄</h3><p id="source-history-status" role="status"></p>
 <div class="scroll"><table><thead><tr><th>開始時間 UTC</th><th>狀態</th><th>新增</th><th>未變更</th><th>錯誤代碼</th></tr></thead><tbody id="source-history-rows"></tbody></table></div>
 </details></details>
@@ -103,8 +104,8 @@
 <script src="./i18n.js"></script>
 <script>Object.assign(window.SelektPageMessages,{
 "管理資料來源 API":["Manage data source APIs","管理資料來源 API"],
-"此介面僅支援符合 normalized JSON v1 契約的授權 HTTPS Feed。蝦皮 Open Platform 原生 Adapter 尚未完成，不能直接採集蝦皮全站。":["This panel supports authorized HTTPS feeds using the normalized JSON v1 contract only. The native Shopee Open Platform adapter is not implemented; this does not collect all Shopee listings.","此介面僅支援符合 normalized JSON v1 契約的授權 HTTPS Feed。蝦皮 Open Platform 原生 Adapter 尚未完成，不能直接採集蝦皮全站。"],
-"採集前請將端點的精確 DNS 主機名加入啟動環境變數 SHOPEE_FEED_ALLOWED_HOSTS（不可使用萬用字元），再重新啟動程式。例如：SHOPEE_FEED_ALLOWED_HOSTS=api.provider.example。更新間隔目前只保存設定，不會自動排程。":["Before refreshing, add the endpoint's exact DNS hostname to SHOPEE_FEED_ALLOWED_HOSTS in the launch environment (no wildcards), then restart. Example: SHOPEE_FEED_ALLOWED_HOSTS=api.provider.example. The interval is stored as configuration only; automatic scheduling is not enabled.","採集前請將端點的精確 DNS 主機名加入啟動環境變數 SHOPEE_FEED_ALLOWED_HOSTS（不可使用萬用字元），再重新啟動程式。例如：SHOPEE_FEED_ALLOWED_HOSTS=api.provider.example。更新間隔目前只保存設定，不會自動排程。"],
+"支援授權 Feed、Nexscope 待審查詢及選用的 Shopee 店鋪 API。資料僅涵蓋授權樣本。":["Authorized feeds, Nexscope review and optional Shopee shop API cover authorized samples only.", "支援授權 Feed、Nexscope 待審查詢及選用的 Shopee 店鋪 API。資料僅涵蓋授權樣本。"],
+"通用 Feed 須在啟動前設定 SHOPEE_FEED_ALLOWED_HOSTS 精確主機名。排程預設關閉；Nexscope 排程須另核准付費次數。":["Set exact SHOPEE_FEED_ALLOWED_HOSTS hostnames for generic feeds before launch. Scheduling is opt-in. Nexscope requires a separate paid call limit.", "通用 Feed 須在啟動前設定 SHOPEE_FEED_ALLOWED_HOSTS 精確主機名。排程預設關閉；Nexscope 排程須另核准付費次數。"],
 "資料來源名稱":["Source name","資料來源名稱"],
 "HTTPS Feed URL":["HTTPS feed URL","HTTPS Feed URL"],
 "市場":["Market","市場"],
@@ -234,16 +235,19 @@ if(operatorToken && /^[a-f0-9]{64}$/.test(operatorToken)){
         market.append(option);
       }
     }
+    const nex=provider?.key==='nexscope';
     const official=provider?.key==='shopee_open_platform';
     const endpoint=document.getElementById('source-endpoint');
     if(official)endpoint.value='https://partner.shopeemobile.com';
+    else if(nex)endpoint.value='https://api.nexscope.ai/yy/shopee/getProductInfos';
     else if(endpoint.readOnly)endpoint.value='';
-    endpoint.readOnly=official;
+    endpoint.readOnly=official||nex;
     credentials.replaceChildren();
     if(provider && provider.credential_fields.length){
       const note=document.createElement('p');
       note.textContent=labelUI('OS 憑證管理員會保存 API Key；留白代表不使用 Bearer Token。');
       if(official)note.textContent=ui('執行 python -m intelligence.shopee_v2 產生授權連結。請填入回呼的 shop_id 和 code。','Run python -m intelligence.shopee_v2 and use the returned shop_id and code.');
+      if(nex)note.textContent=ui('金鑰及關鍵字存入系統憑證管理員。新增來源不查詢。','Key and keyword are stored in the OS vault. Creation makes no query.');
       credentials.append(note);
       for(const field of provider.credential_fields){
         const label=document.createElement('label');
@@ -252,6 +256,10 @@ if(operatorToken && /^[a-f0-9]{64}$/.test(operatorToken)){
         input.type='password';input.autocomplete='new-password';input.maxLength=4096;
         input.dataset.credentialField=field;
         input.placeholder=ui('選填；不會顯示已保存的金鑰','Optional; saved keys are never displayed');
+        if(nex){
+          input.required=true;input.placeholder='';
+          if(field==='keyword'){input.type='text';input.maxLength=100;label.textContent=ui('搜尋關鍵字 ','Keyword ');}
+        }
         if(official){
           input.required=field!=='orders';
           input.placeholder='';
@@ -316,14 +324,50 @@ if(operatorToken && /^[a-f0-9]{64}$/.test(operatorToken)){
       }
     }catch(err){sourceHistoryStatus.textContent=labelUI('讀取紀錄失敗：')+errorUI(err.message);}
   }
+  async function reviewNexscope(source){
+    const box=document.getElementById('nexscope-review');
+    const path='/api/v1/intelligence/sources/'+encodeURIComponent(source.source_id)+'/candidates';
+    box.replaceChildren();
+    try{
+      const data=await sourceApi(path);
+      const title=document.createElement('h3');
+      title.textContent=source.name+ui(' · 待審（最多顯示 100 筆）',' · Pending (up to 100)')+' · '+data.data.length;
+      box.replaceChildren(title);
+      for(const item of data.data){
+        const row=document.createElement('p');
+        row.textContent=[item.name,item.product_id,'TWD '+item.price,item.observed_at,
+          ui('30 天銷量 ','30d sales ')+(item.sales??'—'),item.source_url,item.evidence_id].join(' · ')+' ';
+        async function decide(decision){
+          if(decision==='approve'&&!confirm(ui('已核對來源、價格、時間、銷量及授權，批准此筆入庫？','Verified source, price, time, sales and rights. Import this observation?')))return;
+          try{
+            await sourceApi(path,{method:'POST',body:JSON.stringify({evidence_id:item.evidence_id,decision})});
+            await reviewNexscope(source);
+          }catch(err){sourceStatus.textContent=errorUI(err.message);}
+        }
+        row.append(sourceButton(ui('批准入庫','Approve'),()=>decide('approve')),
+          sourceButton(ui('拒絕','Reject'),()=>decide('reject')));
+        box.append(row);
+      }
+    }catch(err){sourceStatus.textContent=errorUI(err.message);}
+  }
   async function refreshSource(source){
+    const options={method:'POST'};
+    if(source.provider_key==='nexscope'){
+      if(!confirm(source.name+ui('：允許一次可能扣點的 Nexscope 查詢？最多 20 筆，另外審核。',': Allow one potentially billable Nexscope query? Up to 20 results for review.')))return;
+      options.body=JSON.stringify({approve_one_paid_call:true});
+    }
     sourceStatus.textContent=ui('正在採集：','Refreshing: ')+source.name;
     try{
-      const data=await sourceApi('/api/v1/intelligence/sources/'+encodeURIComponent(source.source_id)+'/refresh',{method:'POST'});
+      const data=await sourceApi('/api/v1/intelligence/sources/'+encodeURIComponent(source.source_id)+'/refresh',options);
       const run=data.run||{};
       sourceStatus.textContent=labelUI('採集成功')+' — '+source.name+
         ui('；新增 ','; inserted ')+(run.inserted??0)+
         ui('；未變更 ','; unchanged ')+(run.unchanged??0);
+      if(data.review){
+        sourceStatus.textContent=source.name+ui(' · 新待審 ',' · New pending ')+data.review.staged+
+          ui(' · 排除 ',' · Excluded ')+data.review.excluded+ui(' · 回報點數 ',' · Reported credits ')+(data.review.credits??'—');
+        await reviewNexscope(source);
+      }
       if(Number.isInteger(data.completed_orders_created_7d))sourceStatus.textContent+=
         ui('；近七天建立且已完成訂單數 ','; completed orders created in last 7 days ')+data.completed_orders_created_7d;
     }catch(err){sourceStatus.textContent=labelUI('採集失敗：')+errorUI(err.message);}
@@ -332,10 +376,16 @@ if(operatorToken && /^[a-f0-9]{64}$/.test(operatorToken)){
   }
   async function toggleSchedule(source){
     const enabled=source.next_run_epoch==null;
+    const payload={enabled};
+    if(enabled&&source.provider_key==='nexscope'){
+      const n=prompt(source.name+ui('：授權排程最多幾次付費查詢？1–30 次，每次最多 20 筆。失敗也計次，非點數上限。',': Authorize 1–30 scheduled paid calls, up to 20 items each. Failures count. This is not a credit limit.'),'1');
+      if(!n||!/^([1-9]|[12][0-9]|30)$/.test(n))return;
+      payload.paid_calls=Number(n);
+    }
     if(enabled&&!window.confirm(ui('服務執行期間將定時採集，可能產生費用。確定啟用？','Scheduled requests may incur charges while the service runs. Enable?')))return;
     try{
       await sourceApi('/api/v1/intelligence/sources/'+encodeURIComponent(source.source_id)+'/schedule',{
-        method:'PATCH',body:JSON.stringify({enabled})
+        method:'PATCH',body:JSON.stringify(payload)
       });
       sourceStatus.textContent=source.name+' — '+(enabled?ui('排程已啟用','Scheduled'):ui('排程已暫停','Schedule paused'));
       await loadSources();
@@ -381,6 +431,10 @@ if(operatorToken && /^[a-f0-9]{64}$/.test(operatorToken)){
         const group=document.createElement('div');group.className='source-actions';
         group.append(sourceButton(source.next_run_epoch==null?ui('啟用排程','Schedule'):ui('暫停排程','Pause schedule'),
           ()=>toggleSchedule(source),!source.enabled||!source.adapter_ready));
+        if(source.provider_key==='nexscope'){
+          group.append(sourceButton(ui('審核候選','Review')+ui(' · 排程剩餘 ',' · Calls left ')+source.paid_calls_remaining,
+            ()=>reviewNexscope(source),!source.enabled));
+        }
         group.append(sourceButton(labelUI('手動採集'),()=>refreshSource(source),!source.enabled||!source.adapter_ready));
         group.append(sourceButton(labelUI(source.enabled?'停用':'啟用'),()=>toggleSource(source),!source.adapter_ready));
         group.append(sourceButton(labelUI('紀錄'),()=>loadSourceHistory(source.source_id)));

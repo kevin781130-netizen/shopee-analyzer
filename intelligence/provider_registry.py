@@ -140,6 +140,12 @@ DEFAULT_REGISTRY = ProviderRegistry((
         description="台灣授權店鋪。使用本機授權工具取得 code，訂單查詢預設關閉。尚未實店驗證。",
     ),
     ProviderSpec(
+        key="nexscope", label="Nexscope TW", adapter_key="nexscope",
+        ready=True, source_kind="licensed_provider", markets=("tw",),
+        credential_fields=("api_key", "keyword"),
+        description="台灣商品關鍵字查詢，每次最多 20 筆。可能扣點，須逐筆審核。",
+    ),
+    ProviderSpec(
         key="third_party_market_api",
         label="Third-party Market API",
         adapter_key="",
@@ -382,6 +388,12 @@ def create_data_source(conn, payload, *, registry=DEFAULT_REGISTRY, now=None):
     if not isinstance(enabled, bool):
         raise ProviderRegistryError("invalid_enabled_state")
     credentials = _validate_credentials(provider, payload.get("credentials", {}))
+    if provider.adapter_key == "nexscope":
+        from .nexscope import ENDPOINT
+        if (endpoint != ENDPOINT or not credentials.get("api_key")
+                or any(ord(c) < 33 or ord(c) > 126 for c in credentials["api_key"])
+                or not 1 <= len(credentials.get("keyword", "")) <= 100):
+            raise ProviderRegistryError("invalid_nexscope_configuration")
     if provider.adapter_key == "shopee_v2":
         from .shopee_v2 import HOST, tokens
         if endpoint != HOST or not {"partner_id", "partner_key", "shop_id", "code"} <= credentials.keys():

@@ -20,6 +20,7 @@ def refresh_data_source(
     allowed_hosts=None,
     fetcher=None,
     run_id=None,
+    paid_approved=False,
 ):
     """Fetch and append one enabled source; credentials never enter the result.
 
@@ -38,12 +39,15 @@ def refresh_data_source(
     provider = registry.get(source["provider_key"])
     if not provider.ready:
         raise ProviderRegistryError("provider_adapter_not_implemented", 501)
-    if provider.adapter_key not in ("normalized_json_v1", "shopee_v2"):
+    if provider.adapter_key not in ("normalized_json_v1", "shopee_v2", "nexscope"):
         raise ProviderRegistryError("unsupported_provider_adapter", 501)
     if provider.source_kind not in ("authorized_api", "licensed_provider"):
         raise ProviderRegistryError("unsupported_provider_source_kind", 501)
 
     credentials = load_source_credentials(conn, source_id, registry=registry)
+    if provider.adapter_key == "nexscope":
+        from .nexscope_review import stage
+        return stage(conn, source_id, run_id, credentials, paid_approved)
     stats = {}
     if provider.adapter_key == "shopee_v2":
         import time

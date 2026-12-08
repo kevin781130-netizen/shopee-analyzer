@@ -42,7 +42,7 @@ from intelligence.provider_registry import (
     list_data_sources,
     set_source_enabled,
 )
-from intelligence import source_scheduler
+from intelligence import source_scheduler, nexscope_review
 from intelligence.provider_adapter import refresh_data_source
 from intelligence.source_runs import (
     SourceRunConflict,
@@ -117,6 +117,7 @@ def init_db():
         init_data_source_table(conn)
         init_source_runs_table(conn)
         source_scheduler.init_schedule(conn)
+        nexscope_review.init(conn)
         init_gpt_analysis_tables(conn)
 
 
@@ -282,7 +283,10 @@ def intelligence_sources(request: Request):
     with get_conn() as conn:
         sources = list_data_sources(conn)
         due = dict(conn.execute("SELECT source_id,due FROM intelligence_source_schedule"))
+        budgets = dict(conn.execute("SELECT source_id,remaining FROM nexscope_budget"))
         for source in sources:
+            if source["provider_key"] == "nexscope":
+                source["paid_calls_remaining"] = budgets.get(source["source_id"], 0)
             source["next_run_epoch"] = due.get(source["source_id"])
     return {"data": sources, "total": len(sources)}
 
@@ -331,10 +335,30 @@ def intelligence_source_delete(source_id: str, request: Request):
         _source_registry_http_error(exc)
 
 
+@app.get("/api/v1/intelligence/sources/{source_id}/candidates")
+def nexscope_candidates(source_id: str, request: Request):
+    require_local_operator(request, require_json=False, require_origin=False)
+    try:
+        with get_conn() as conn:
+            return {"data": nexscope_review.pending(conn, source_id)}
+    except ProviderRegistryError as exc:
+        _source_registry_http_error(exc)
+
+
+@app.post("/api/v1/intelligence/sources/{source_id}/candidates")
+def nexscope_decision(source_id: str, request: Request, body: dict):
+    require_local_operator(request)
+    try:
+        with get_conn() as conn:
+            return nexscope_review.decide(conn, source_id, body)
+    except ProviderRegistryError as exc:
+        _source_registry_http_error(exc)
+
+
 @app.patch("/api/v1/intelligence/sources/{source_id}/schedule")
 def intelligence_schedule(source_id: str, request: Request, body: dict):
     require_local_operator(request)
-    if set(body) != {"enabled"} or type(body["enabled"]) is not bool:
+    if set(body) - {"enabled", "paid_calls"} or type(body.get("enabled")) is not bool:
         raise HTTPException(422, "schedule_boolean_required")
     try:
         with get_conn() as conn:
@@ -342,6 +366,10 @@ def intelligence_schedule(source_id: str, request: Request, body: dict):
             source = get_data_source(conn, source_id)
             if body["enabled"] and (not source["enabled"] or not source["adapter_ready"]):
                 raise HTTPException(409, "source_not_ready")
+            if source["provider_key"] == "nexscope" and body["enabled"]:
+                nexscope_review.authorize(conn, source_id, body.get("paid_calls"))
+            elif "paid_calls" in body:
+                raise HTTPException(422, "unexpected_paid_calls")
             source_scheduler.configure(conn, source, body["enabled"], datetime.now(timezone.utc))
         return body
     except ProviderRegistryError as exc:
@@ -349,12 +377,14 @@ def intelligence_schedule(source_id: str, request: Request, body: dict):
 
 
 @app.post("/api/v1/intelligence/sources/{source_id}/refresh")
-def intelligence_source_refresh(source_id: str, request: Request):
-    require_local_operator(request, require_json=False)
-    return _refresh_source(source_id)
+def intelligence_source_refresh(source_id: str, request: Request, body: dict | None = None):
+    require_local_operator(request, require_json=body is not None)
+    if body is not None and (set(body) != {"approve_one_paid_call"} or body["approve_one_paid_call"] is not True):
+        raise HTTPException(422, "invalid_paid_approval")
+    return _refresh_source(source_id, paid_approved=body is not None)
 
 
-def _refresh_source(source_id, *, scheduled=False):
+def _refresh_source(source_id, *, scheduled=False, paid_approved=False):
     try:
         with get_conn() as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -364,6 +394,13 @@ def _refresh_source(source_id, *, scheduled=False):
             attempt = source_scheduler.reserve(conn, source, scheduled, datetime.now(timezone.utc))
             if attempt is None:
                 return
+            paid = source["provider_key"] == "nexscope"
+            if paid and scheduled:
+                nexscope_review.consume(conn, source_id)
+            elif paid and not paid_approved:
+                raise HTTPException(403, "nexscope_paid_call_not_approved")
+            elif not paid and paid_approved:
+                raise HTTPException(422, "unexpected_paid_approval")
             run_id = start_source_run(
                 conn, source_id, source["provider_key"], now=datetime.now(timezone.utc)
             )
@@ -375,13 +412,16 @@ def _refresh_source(source_id, *, scheduled=False):
     try:
         with get_conn() as conn:
             result = refresh_data_source(
-                conn, source_id, now=datetime.now(timezone.utc), run_id=run_id
+                conn, source_id, now=datetime.now(timezone.utc), run_id=run_id,
+                paid_approved=paid and (scheduled or paid_approved),
             )
             run = finish_source_run(
                 conn, run_id, status="success", now=datetime.now(timezone.utc),
                 inserted=result["inserted"], unchanged=result["unchanged"],
             )
         reply = {"status": "success", "run": run}
+        if "review" in result:
+            reply["review"] = result["review"]
         if "completed_orders_created_7d" in result:
             reply["completed_orders_created_7d"] = result["completed_orders_created_7d"]
         return reply
@@ -395,7 +435,7 @@ def _refresh_source(source_id, *, scheduled=False):
                    WHERE run_id=? AND status='running'""", (run_id,)
             ).fetchone():
                 raise HTTPException(409, {"code": "source_run_expired", "run_id": run_id}) from exc
-            if scheduled:
+            if scheduled and not paid:
                 source_scheduler.retry(conn, source_id, exc, attempt, datetime.now(timezone.utc))
             finish_source_run(
                 conn, run_id, status="failed", now=datetime.now(timezone.utc),

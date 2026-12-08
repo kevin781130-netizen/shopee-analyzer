@@ -93,6 +93,100 @@ class SourceManagementAPITests(unittest.TestCase):
             headers=self.headers,
         )
 
+    def nex_fixture(self):
+        from intelligence.nexscope import ENDPOINT
+        response = self.create_source(provider_key="nexscope", endpoint=ENDPOINT,
+                                      credentials={"api_key": "private-nex-key", "keyword": "coffee"})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertNotIn("private-nex-key", response.text)
+        sid = response.json()["source_id"]
+        stamp = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        product = dict(shopId="123", pid="456", title="fixture",
+                       productUrl="https://shopee.tw/product/123/456?tracking=1",
+                       currency="TWD", price=101, minPrice=101, maxPrice=101,
+                       skuNumber=1, status=1, notExist=0, lastModiTime=stamp,
+                       statTime=stamp, sold=20, estimateSold=999, historicalSold=5000)
+        return sid, "/api/v1/intelligence/sources/" + sid, dict(
+            code=0, data=dict(sourceType="shopee", products=[product], costToken=3))
+
+    def test_nexscope_paid_consent_and_review_boundary(self):
+        sid, url, data = self.nex_fixture()
+        with patch("intelligence.nexscope.fetch_search", return_value=data) as fetch:
+            self.assertEqual(self.client.post(url+"/refresh", headers=self.headers).status_code, 403)
+            fetch.assert_not_called()
+            for expected in (1, 0):
+                response = self.client.post(url+"/refresh", headers=self.headers,
+                                            json={"approve_one_paid_call": True})
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json()["review"]["staged"], expected)
+            self.assertEqual(fetch.call_count, 2)
+        with self.module.get_conn() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM intelligence_snapshots").fetchone()[0], 0)
+            self.assertNotIn("private-nex-key", " ".join(conn.iterdump()))
+        path = url + "/candidates"
+        rows = self.client.get(path, headers=self.headers).json()["data"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["sales"], 20)
+        body = dict(evidence_id=rows[0]["evidence_id"], decision="approve")
+        self.assertNotEqual(self.client.post(path, json=body).status_code, 200)
+        self.assertEqual(self.client.post(path, headers=self.headers, json=dict(body, price=1)).status_code, 422)
+        result = self.client.post(path, headers=self.headers, json=body)
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(result.json()["inserted"], 1)
+        self.assertEqual(self.client.post(path, headers=self.headers, json=body).status_code, 409)
+        with self.module.get_conn() as conn:
+            import json
+            row = json.loads(conn.execute("SELECT payload FROM intelligence_snapshots").fetchone()[0])
+            self.assertEqual(row["source_kind"], "licensed_provider")
+            self.assertEqual(row["price"], "101")
+            self.assertEqual(row["sales"], 20)
+
+    def test_nexscope_expired_approval_and_rejection(self):
+        sid, url, data = self.nex_fixture()
+        with patch("intelligence.nexscope.fetch_search", return_value=data):
+            self.module._refresh_source(sid, paid_approved=True)
+        path = url + "/candidates"
+        eid = self.client.get(path, headers=self.headers).json()["data"][0]["evidence_id"]
+        with patch("intelligence.nexscope_review.datetime") as clock:
+            clock.now.return_value = datetime.now(timezone.utc) + timedelta(days=2)
+            result = self.client.post(path, headers=self.headers, json=dict(evidence_id=eid, decision="approve"))
+            self.assertEqual(result.status_code, 409)
+        result = self.client.post(path, headers=self.headers, json=dict(evidence_id=eid, decision="reject"))
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(self.client.get(path, headers=self.headers).json()["data"], [])
+        with self.module.get_conn() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM intelligence_snapshots").fetchone()[0], 0)
+
+    def test_nexscope_budget_survives_restart_and_limits_failures(self):
+        sid, url, data = self.nex_fixture()
+        path = url + "/schedule"
+        for count in (None, True, 0, 31):
+            response = self.client.patch(path, headers=self.headers, json=dict(enabled=True, paid_calls=count))
+            self.assertEqual(response.status_code, 422)
+        body = dict(enabled=True, paid_calls=2)
+        self.assertEqual(self.client.patch(path, headers=self.headers, json=body).status_code, 200)
+        self.assertEqual(self.client.patch(path, headers=self.headers, json=body).status_code, 409)
+        self.module.init_db()
+        with patch("intelligence.nexscope.fetch_search", side_effect=[
+                HTTPError("https://example.org", 429, "busy", {}, None), data]) as fetch:
+            self.schedule_state(sid, overdue=True)
+            with self.assertRaises(self.module.HTTPException):
+                self.module._refresh_source(sid, scheduled=True)
+            self.assertEqual(self.schedule_state(sid)[1], 0)
+            self.schedule_state(sid, overdue=True)
+            self.module._refresh_source(sid, scheduled=True)
+            self.assertIsNone(self.schedule_state(sid))
+            self.module._refresh_source(sid, scheduled=True)
+            self.assertEqual(fetch.call_count, 2)
+
+    def test_nexscope_pause_clears_budget(self):
+        sid, url, _ = self.nex_fixture()
+        for options in (dict(enabled=True, paid_calls=2), dict(enabled=False)):
+            result = self.client.patch(url+"/schedule", headers=self.headers, json=options)
+            self.assertEqual(result.status_code, 200)
+        with self.module.get_conn() as conn:
+            self.assertIsNone(conn.execute("SELECT remaining FROM nexscope_budget WHERE source_id=?", (sid,)).fetchone())
+
     def test_operator_auth_required_for_source_api(self):
         self.assertEqual(
             self.client.get("/api/v1/intelligence/sources").status_code, 403
