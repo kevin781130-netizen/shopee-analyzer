@@ -10,6 +10,7 @@ import sqlite3
 from urllib.parse import urlsplit
 import urllib.request
 
+from contextlib import nullcontext
 from .snapshot_store import init_snapshot_table, normalize_verified_snapshot
 
 MAX_BYTES = 4 * 1024 * 1024
@@ -96,7 +97,7 @@ def fetch_feed(endpoint, *, token="", allowed_hosts=None):
     return json.loads(raw)
 
 
-def import_feed(conn, body, *, now, source_kind, authorization_reference, attested):
+def import_feed(conn, body, *, now, source_kind, authorization_reference, attested, caller_transaction=False):
     """Trust the explicitly approved source contract, not flags in remote JSON."""
     if attested is not True or source_kind not in KINDS:
         raise ValueError("explicit source approval required")
@@ -109,7 +110,9 @@ def import_feed(conn, body, *, now, source_kind, authorization_reference, attest
     if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_ROWS:
         raise ValueError("expected 1–5000 observations")
     inserted = unchanged = 0
-    with conn:
+    if caller_transaction and not conn.in_transaction:
+        raise ValueError("active_transaction_required")
+    with nullcontext() if caller_transaction else conn:
         init_snapshot_table(conn)
         # Acquire the write lock before duplicate checks, including all-duplicate batches.
         if not conn.in_transaction:

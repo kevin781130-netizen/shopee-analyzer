@@ -1,4 +1,7 @@
 """Authenticated FastAPI tests for local provider and source management."""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from threading import Event
 import importlib.util
 import os
 from pathlib import Path
@@ -202,6 +205,80 @@ class SourceManagementAPITests(unittest.TestCase):
             ).status_code,
             404,
         )
+
+    def feed(self):
+        return {"schema_version": 1, "rows": [{
+            "product_id": "lease-item", "name": "Fixture", "price": "199",
+            "source_url": "https://shop.example.com/products/1",
+            "evidence_id": "fixture-lease", "market": "tw", "currency": "TWD",
+            "observed_at": (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat(),
+            "sales_period": "unknown", "sales": None,
+        }]}
+
+    def test_overlapping_refresh_calls_transport_once_and_allows_other_source(self):
+        sid = self.create_source().json()["source_id"]
+        url = f"/api/v1/intelligence/sources/{sid}/refresh"
+        entered, release = Event(), Event()
+
+        def fetch(*args, **kwargs):
+            entered.set()
+            if not release.wait(10):
+                raise TimeoutError()
+            return self.feed()
+
+        with patch("intelligence.provider_adapter.fetch_feed", side_effect=fetch) as transport:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                first = pool.submit(self.client.post, url, headers=self.headers)
+                try:
+                    self.assertTrue(entered.wait(5))
+                    second = self.client.post(url, headers=self.headers)
+                    self.assertEqual(second.status_code, 409, second.text)
+                    with self.module.get_conn() as conn:
+                        self.module.start_source_run(conn, "other", "authorized_json_feed")
+                finally:
+                    release.set()
+                result = first.result(timeout=5)
+                self.assertEqual(result.status_code, 200, result.text)
+                self.assertEqual(result.json()["run"]["inserted"], 1)
+            transport.assert_called_once()
+
+    def test_reclaimed_worker_cannot_write_or_finish_replacement(self):
+        sid = self.create_source().json()["source_id"]
+        url = f"/api/v1/intelligence/sources/{sid}/refresh"
+
+        def reclaim(*args, **kwargs):
+            with self.module.get_conn() as conn:
+                conn.execute("UPDATE intelligence_data_source_runs SET started_at=?",
+                             ((datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),))
+                self.module.start_source_run(conn, sid, "authorized_json_feed")
+            return self.feed()
+
+        with patch("intelligence.provider_adapter.fetch_feed", side_effect=reclaim):
+            response = self.client.post(url, headers=self.headers)
+        self.assertEqual(response.status_code, 409, response.text)
+        with self.module.get_conn() as conn:
+            runs = self.module.list_source_runs(conn, sid)
+            self.assertEqual([r["status"] for r in runs], ["running", "failed"])
+            self.assertEqual(runs[1]["error_code"], "source_run_expired")
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM intelligence_snapshots").fetchone()[0], 0)
+
+    def test_success_receipt_failure_rolls_back_snapshot(self):
+        sid = self.create_source().json()["source_id"]
+        original = self.module.finish_source_run
+
+        def finish(*args, **kwargs):
+            if kwargs["status"] == "success":
+                raise ValueError("simulated failure")
+            return original(*args, **kwargs)
+
+        with patch("intelligence.provider_adapter.fetch_feed", return_value=self.feed()), \
+                patch.object(self.module, "finish_source_run", side_effect=finish):
+            response = self.client.post(f"/api/v1/intelligence/sources/{sid}/refresh",
+                                        headers=self.headers)
+        self.assertEqual(response.status_code, 502)
+        with self.module.get_conn() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM intelligence_snapshots").fetchone()[0], 0)
+            self.assertEqual(self.module.list_source_runs(conn, sid)[0]["status"], "failed")
 
     def test_manual_refresh_records_success_and_counts(self):
         created = self.create_source()

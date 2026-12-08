@@ -1,6 +1,7 @@
 """Execute a registered normalized JSON feed through the trusted ingest boundary."""
 from datetime import datetime
 
+from .source_runs import require_active_run
 from .authorized_feed import fetch_feed, import_feed
 from .provider_registry import (
     DEFAULT_REGISTRY,
@@ -18,6 +19,7 @@ def refresh_data_source(
     registry=DEFAULT_REGISTRY,
     allowed_hosts=None,
     fetcher=None,
+    run_id=None,
 ):
     """Fetch and append one enabled source; credentials never enter the result.
 
@@ -52,9 +54,14 @@ def refresh_data_source(
         token=token,
         allowed_hosts=allowed_hosts,
     )
+    if run_id is not None:
+        # The route commits the snapshots and success receipt together.
+        conn.execute("BEGIN IMMEDIATE")
+        require_active_run(conn, source_id, run_id)
     result = import_feed(
         conn,
         body,
+        caller_transaction=run_id is not None,
         now=now,
         source_kind=provider.source_kind,
         authorization_reference=source["authorization_reference"],

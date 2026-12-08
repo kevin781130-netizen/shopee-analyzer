@@ -1,5 +1,5 @@
 """Persistent, credential-free audit history for manual data-source refreshes."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import re
 import uuid
 
@@ -45,6 +45,24 @@ def init_source_runs_table(conn):
     """)
 
 
+RUN_LEASE = timedelta(minutes=5)
+
+
+class SourceRunConflict(RuntimeError):
+    """Another request owns this source or has reclaimed its lease."""
+
+
+def require_active_run(conn, source_id, run_id, *, now=None):
+    """Called under the same write transaction as the snapshot insert."""
+    row = conn.execute(
+        """SELECT started_at FROM intelligence_data_source_runs
+           WHERE run_id=? AND source_id=? AND status='running'""",
+        (run_id, source_id),
+    ).fetchone()
+    if not row or datetime.fromisoformat(row[0]) + RUN_LEASE <= datetime.fromisoformat(_stamp(now)):
+        raise SourceRunConflict("source_run_expired")
+
+
 def start_source_run(conn, source_id, provider_key, *, now=None):
     if not isinstance(source_id, str) or not source_id.strip():
         raise ValueError("source_id_required")
@@ -53,11 +71,28 @@ def start_source_run(conn, source_id, provider_key, *, now=None):
     run_id = uuid.uuid4().hex
     init_source_runs_table(conn)
     with conn:
+        # Serialize only claim/recovery, never hold a writer during HTTP.
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
+        stamp = _stamp(now)
+        cutoff = datetime.fromisoformat(stamp) - RUN_LEASE
+        active = conn.execute(
+            """SELECT run_id, started_at FROM intelligence_data_source_runs
+               WHERE source_id=? AND status='running'""", (source_id,)
+        ).fetchall()
+        for owner, started in active:
+            if datetime.fromisoformat(started) > cutoff:
+                raise SourceRunConflict("source_refresh_in_progress")
+            conn.execute(
+                """UPDATE intelligence_data_source_runs
+                   SET status='failed', completed_at=?, error_code='source_run_expired'
+                   WHERE run_id=? AND status='running'""", (stamp, owner)
+            )
         conn.execute(
             """INSERT INTO intelligence_data_source_runs
                (run_id, source_id, provider_key, status, started_at)
                VALUES (?, ?, ?, 'running', ?)""",
-            (run_id, source_id, provider_key, _stamp(now)),
+            (run_id, source_id, provider_key, stamp),
         )
     return run_id
 

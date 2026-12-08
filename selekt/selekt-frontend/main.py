@@ -42,6 +42,7 @@ from intelligence.provider_registry import (
 )
 from intelligence.provider_adapter import refresh_data_source
 from intelligence.source_runs import (
+    SourceRunConflict,
     finish_source_run,
     init_source_runs_table,
     list_source_runs,
@@ -320,29 +321,37 @@ def intelligence_source_refresh(source_id: str, request: Request):
             run_id = start_source_run(
                 conn, source_id, source["provider_key"], now=datetime.now(timezone.utc)
             )
+    except SourceRunConflict as exc:
+        raise HTTPException(409, {"code": str(exc)}) from exc
     except ProviderRegistryError as exc:
         _source_registry_http_error(exc)
 
     try:
         with get_conn() as conn:
             result = refresh_data_source(
-                conn, source_id, now=datetime.now(timezone.utc)
+                conn, source_id, now=datetime.now(timezone.utc), run_id=run_id
             )
-        with get_conn() as conn:
             run = finish_source_run(
                 conn, run_id, status="success", now=datetime.now(timezone.utc),
                 inserted=result["inserted"], unchanged=result["unchanged"],
             )
         return {"status": "success", "run": run}
     except Exception as exc:
-        error_code = _source_refresh_error_code(exc)
+        conflict = isinstance(exc, SourceRunConflict)
+        error_code = "source_run_expired" if conflict else _source_refresh_error_code(exc)
         with get_conn() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if not conn.execute(
+                """SELECT 1 FROM intelligence_data_source_runs
+                   WHERE run_id=? AND status='running'""", (run_id,)
+            ).fetchone():
+                raise HTTPException(409, {"code": "source_run_expired", "run_id": run_id}) from exc
             finish_source_run(
                 conn, run_id, status="failed", now=datetime.now(timezone.utc),
                 error_code=error_code,
             )
         status_code = (
-            exc.status_code if isinstance(exc, ProviderRegistryError)
+            409 if conflict else exc.status_code if isinstance(exc, ProviderRegistryError)
             else 500 if isinstance(exc, sqlite3.Error) else 502
         )
         raise HTTPException(
