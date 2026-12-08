@@ -38,22 +38,43 @@ def refresh_data_source(
     provider = registry.get(source["provider_key"])
     if not provider.ready:
         raise ProviderRegistryError("provider_adapter_not_implemented", 501)
-    if provider.adapter_key != "normalized_json_v1":
+    if provider.adapter_key not in ("normalized_json_v1", "shopee_v2"):
         raise ProviderRegistryError("unsupported_provider_adapter", 501)
     if provider.source_kind not in ("authorized_api", "licensed_provider"):
         raise ProviderRegistryError("unsupported_provider_source_kind", 501)
 
     credentials = load_source_credentials(conn, source_id, registry=registry)
-    token = credentials.get("bearer_token", "")
-    if not isinstance(token, str):
-        raise ProviderRegistryError("invalid_stored_credentials", 503)
+    stats = {}
+    if provider.adapter_key == "shopee_v2":
+        import time
+        from . import shopee_v2, provider_registry
+        if source["endpoint"] != shopee_v2.HOST or run_id is None:
+            raise ProviderRegistryError("shopee_registered_run_required")
+        require_active_run(conn, source_id, run_id)
+        if shopee_v2.number(credentials["expires_at"]) <= time.time() + 120:
+            credentials = shopee_v2.tokens(credentials)
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                require_active_run(conn, source_id, run_id)
+                get_data_source(conn, source_id, registry=registry)
+                provider_registry._store_credentials(source_id, credentials)
+        def check_owner():
+            require_active_run(conn, source_id, run_id)
+            if not get_data_source(conn, source_id, registry=registry)["enabled"]:
+                raise ProviderRegistryError("data_source_disabled", 409)
 
-    transport = fetcher or fetch_feed
-    body = transport(
-        source["endpoint"],
-        token=token,
-        allowed_hosts=allowed_hosts,
-    )
+        body, stats = shopee_v2.collect(credentials, now, check=check_owner)
+    else:
+        token = credentials.get("bearer_token", "")
+        if not isinstance(token, str):
+            raise ProviderRegistryError("invalid_stored_credentials", 503)
+
+        transport = fetcher or fetch_feed
+        body = transport(
+            source["endpoint"],
+            token=token,
+            allowed_hosts=allowed_hosts,
+        )
     if run_id is not None:
         # The route commits the snapshots and success receipt together.
         conn.execute("BEGIN IMMEDIATE")
@@ -68,6 +89,7 @@ def refresh_data_source(
         attested=source["authorization_attested"],
     )
     return {
+        **stats,
         "source_id": source_id,
         "provider_key": provider.key,
         "inserted": result["inserted"],

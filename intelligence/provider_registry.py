@@ -1,11 +1,10 @@
 """Registry and secure configuration boundary for multiple market-data APIs.
 
-Only normalized JSON feed adapters are active in this slice. Other providers are
-registered as pending until their provider-specific authentication and mapping
-adapters are implemented. Credentials are stored only in the OS credential store.
+Shopee v2 requires explicit operator opt-in. Secrets stay in the OS vault.
 """
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import os
 import ipaddress
 import json
 import re
@@ -107,6 +106,8 @@ class ProviderRegistry:
         ]
 
 
+SHOPEE_ENABLED = os.environ.get("SHOPEE_OPEN_PLATFORM_V2") == "1"
+
 DEFAULT_REGISTRY = ProviderRegistry((
     ProviderSpec(
         key="authorized_json_feed",
@@ -131,12 +132,12 @@ DEFAULT_REGISTRY = ProviderRegistry((
     ProviderSpec(
         key="shopee_open_platform",
         label="Shopee Open Platform",
-        adapter_key="",
-        ready=False,
-        source_kind="",
+        adapter_key="shopee_v2" if SHOPEE_ENABLED else "",
+        ready=SHOPEE_ENABLED,
+        source_kind="authorized_api" if SHOPEE_ENABLED else "",
         markets=("tw",),
-        credential_fields=("partner_key", "access_token", "refresh_token"),
-        description="待實作官方簽章、授權及端點範圍 Adapter；目前不可啟用採集。",
+        credential_fields=("partner_id", "partner_key", "shop_id", "code", "orders"),
+        description="台灣授權店鋪。使用本機授權工具取得 code，訂單查詢預設關閉。尚未實店驗證。",
     ),
     ProviderSpec(
         key="third_party_market_api",
@@ -381,6 +382,13 @@ def create_data_source(conn, payload, *, registry=DEFAULT_REGISTRY, now=None):
     if not isinstance(enabled, bool):
         raise ProviderRegistryError("invalid_enabled_state")
     credentials = _validate_credentials(provider, payload.get("credentials", {}))
+    if provider.adapter_key == "shopee_v2":
+        from .shopee_v2 import HOST, tokens
+        if endpoint != HOST or not {"partner_id", "partner_key", "shop_id", "code"} <= credentials.keys():
+            raise ProviderRegistryError("shopee_credentials_or_endpoint_invalid")
+        if credentials.get("orders", "no") not in ("yes", "no"):
+            raise ProviderRegistryError("shopee_invalid_order_scope")
+        credentials = tokens(credentials, initial=True)
     source_id = uuid.uuid4().hex
     stamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
     stored = False
@@ -420,6 +428,13 @@ def load_source_credentials(conn, source_id, *, registry=DEFAULT_REGISTRY):
     if not credentials:
         raise ProviderRegistryError("stored_credentials_missing", 503)
     provider = registry.get(source["provider_key"])
+    if provider.adapter_key == "shopee_v2":
+        from dataclasses import replace
+        required = ("partner_id", "partner_key", "shop_id", "access_token", "refresh_token", "expires_at")
+        clean = _validate_credentials(replace(provider, credential_fields=required + ("orders",)), credentials)
+        if not set(required) <= clean.keys():
+            raise ProviderRegistryError("shopee_credentials_missing", 503)
+        return clean
     return _validate_credentials(provider, credentials)
 
 

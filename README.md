@@ -14,7 +14,7 @@
 2. 查看價格、歷史、樣本分布與漲跌。
 3. 使用成本試算表，或匯入已審查成本與競品分群 JSON，查詢分群 TOP 20。
 4. 在「AI 引擎設定」選擇 LM Studio、OpenAI、Claude、Gemini 或 OpenAI 相容 API，輸入精確 Model ID，儲存後可測試連線。LM Studio 預設連線 127.0.0.1:1234；雲端 API Key 存入作業系統憑證管理員（Windows Credential Manager / macOS Keychain / Linux Secret Service），不回傳瀏覽器、不寫入 SQLite。自訂遠端端點只接受 HTTPS；HTTP 僅允許 loopback。切換不會自動備援或把資料送到其他供應商。
-5. 在「匯入已審查的資料」內展開「管理資料來源 API」，可新增、啟用／停用、手動刷新、查看刷新紀錄及刪除授權 Feed。只有已實作的 normalized JSON v1 Feed 可選；Shopee Open Platform 原生 Adapter 仍未完成。Bearer Token 存入作業系統憑證管理員，不回傳瀏覽器、不寫入 SQLite。
+5. 在「匯入已審查的資料」內展開「管理資料來源 API」，可新增、啟用／停用、手動刷新、查看刷新紀錄及刪除授權 Feed。預設提供 normalized JSON v1 Feed。Shopee Open Platform v2 需另行開啟，尚未實店驗證。Bearer Token 存入作業系統憑證管理員，不回傳瀏覽器、不寫入 SQLite。
    - Windows PowerShell：`$env:SHOPEE_FEED_ALLOWED_HOSTS="api.provider.example"; .\\Start.bat`
    - macOS：`export SHOPEE_FEED_ALLOWED_HOSTS=api.provider.example && ./Start.command`
    - 只填精確 DNS 主機名，可用逗號分隔多個主機；不可填 URL、路徑、連接埠、IP 或萬用字元。此白名單會在連線前檢查，Feed 端點必須是 HTTPS。
@@ -53,3 +53,14 @@ Windows：雙擊 Verify.bat；macOS：雙擊 Verify.command（或 bash Verify.co
 Windows 可攜式版本會以 GitHub Pre-release 發布。下載後解壓縮整個 `ShopeeAnalyzer` 資料夾，再執行 `ShopeeAnalyzer.exe`；不需要另裝 Python。SQLite 預設保存在 `%LOCALAPPDATA%\\ShopeeAnalyzer\\selekt.db`，API 憑證保存在 Windows Credential Manager。請勿只複製 EXE，更新程式時保留 LocalAppData 資料。
 
 版本限制、驗收範圍及安裝步驟見 [Windows Beta Release Notes](docs/RELEASE_NOTES_v0.1.0-beta.1.md)。下載入口：[GitHub Releases](https://github.com/kevin781130-netizen/shopee-analyzer/releases/tag/v0.1.0-beta.1)。
+
+## Shopee Open Platform v2 台灣店鋪試用
+
+僅支援已核准的正式應用與已授權店鋪。使用前確認應用權限、資料保存與模型使用條款。預設關閉。尚未驗證正式店鋪、封裝版或實際配額。
+
+1. 使用與服務相同的本機 Python 環境，在專案根目錄執行 `python -m intelligence.shopee_v2`。依提示輸入 Partner ID、Partner Key 及自己控制且已登記的 HTTPS 回呼網址。請勿將金鑰、授權連結或回呼參數貼入聊天或 GitHub。
+2. 在瀏覽器開啟產生的連結並授權。從自己的回呼取得 code 和 shop_id。此版本由操作者手動轉交，不會架設公開回呼服務。確保回呼端不記錄憑證。
+3. macOS 執行 `SHOPEE_OPEN_PLATFORM_V2=1 ./Start.command`，Windows PowerShell 執行 `$env:SHOPEE_OPEN_PLATFORM_V2="1"; .\Start.bat`。於來源管理選 Shopee Open Platform，填寫授權依據、partner_id、partner_key、shop_id、code。只在獲授訂單讀取權限後勾選訂單。建立時立即換碼，使用系統憑證管理員保存，授權碼不持久化。API 主機固定為 partner.shopeemobile.com，禁用轉址。
+4. 先手動刷新。比對正式後台的 TW 店鋪、正常商品與規格 TWD 價格、來源、採樣時間及歷史。觀測時間為本次刷新開始時間。每次最多 100 頁及 5000 筆快照，無商品、不完整、超限或模糊價格均拒絕整批。大店鋪也受五分鐘執行租約限制。確認結果與費用後才啟用排程。
+5. 選用訂單查詢只顯示近七天建立且目前已完成的去重訂單數，僅手動刷新結果可見。排程執行同樣會查詢但不保存訂單。未取得商品月銷量時一律保留未知。不得推論競品銷量。
+6. 到期前 120 秒內刷新會先換發 Token。撤權或換發失敗時暫停排程，重新授權建立來源。關閉環境開關前請先暫停排程。不得把模擬測試視為實店連線成功。

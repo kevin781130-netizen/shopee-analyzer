@@ -234,10 +234,16 @@ if(operatorToken && /^[a-f0-9]{64}$/.test(operatorToken)){
         market.append(option);
       }
     }
+    const official=provider?.key==='shopee_open_platform';
+    const endpoint=document.getElementById('source-endpoint');
+    if(official)endpoint.value='https://partner.shopeemobile.com';
+    else if(endpoint.readOnly)endpoint.value='';
+    endpoint.readOnly=official;
     credentials.replaceChildren();
     if(provider && provider.credential_fields.length){
       const note=document.createElement('p');
       note.textContent=labelUI('OS 憑證管理員會保存 API Key；留白代表不使用 Bearer Token。');
+      if(official)note.textContent=ui('執行 python -m intelligence.shopee_v2 產生授權連結。請填入回呼的 shop_id 和 code。','Run python -m intelligence.shopee_v2 and use the returned shop_id and code.');
       credentials.append(note);
       for(const field of provider.credential_fields){
         const label=document.createElement('label');
@@ -246,6 +252,14 @@ if(operatorToken && /^[a-f0-9]{64}$/.test(operatorToken)){
         input.type='password';input.autocomplete='new-password';input.maxLength=4096;
         input.dataset.credentialField=field;
         input.placeholder=ui('選填；不會顯示已保存的金鑰','Optional; saved keys are never displayed');
+        if(official){
+          input.required=field!=='orders';
+          input.placeholder='';
+          if(field==='orders'){
+            input.type='checkbox';input.value='yes';
+            label.textContent=ui('另查近七天建立且已完成的訂單數','Also count completed orders created in the last seven days');
+          }
+        }
         label.append(input);credentials.append(label);
       }
     }else{
@@ -269,7 +283,7 @@ if(operatorToken && /^[a-f0-9]{64}$/.test(operatorToken)){
       for(const provider of sourceProviders){
         const option=document.createElement('option');
         option.value=provider.key;
-        option.textContent=provider.label+(provider.ready?'':(' — '+labelUI('待實作')));
+        option.textContent=provider.label+(provider.ready?'':(' — '+(provider.key==='shopee_open_platform'?ui('需啟用 SHOPEE_OPEN_PLATFORM_V2','Enable SHOPEE_OPEN_PLATFORM_V2'):labelUI('待實作'))));
         option.disabled=!provider.ready;
         sourceProvider.append(option);
       }
@@ -310,6 +324,8 @@ if(operatorToken && /^[a-f0-9]{64}$/.test(operatorToken)){
       sourceStatus.textContent=labelUI('採集成功')+' — '+source.name+
         ui('；新增 ','; inserted ')+(run.inserted??0)+
         ui('；未變更 ','; unchanged ')+(run.unchanged??0);
+      if(Number.isInteger(data.completed_orders_created_7d))sourceStatus.textContent+=
+        ui('；近七天建立且已完成訂單數 ','; completed orders created in last 7 days ')+data.completed_orders_created_7d;
     }catch(err){sourceStatus.textContent=labelUI('採集失敗：')+errorUI(err.message);}
     await loadSourceHistory(source.source_id);
     await loadSources();
@@ -384,7 +400,7 @@ if(operatorToken && /^[a-f0-9]{64}$/.test(operatorToken)){
     const button=sourceForm.querySelector('button[type=submit]');
     const credentials={};
     for(const input of sourceForm.querySelectorAll('[data-credential-field]')){
-      if(input.value)credentials[input.dataset.credentialField]=input.value;
+      if(input.value&&(input.type!=='checkbox'||input.checked))credentials[input.dataset.credentialField]=input.value;
     }
     const payload={
       provider_key:provider.key,

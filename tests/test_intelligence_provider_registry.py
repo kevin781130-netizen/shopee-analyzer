@@ -28,7 +28,7 @@ class ProviderRegistryTests(unittest.TestCase):
         payload.update(changes)
         return registry.create_data_source(self.conn, payload, now=self.now)
 
-    def test_builtin_registry_marks_only_normalized_feed_adapters_ready(self):
+    def test_builtin_registry_respects_shopee_opt_in(self):
         providers = {item["key"]: item for item in registry.DEFAULT_REGISTRY.list()}
         self.assertTrue(providers["authorized_json_feed"]["ready"])
         self.assertTrue(providers["licensed_json_feed"]["ready"])
@@ -36,9 +36,10 @@ class ProviderRegistryTests(unittest.TestCase):
             providers["authorized_json_feed"]["adapter_key"],
             "normalized_json_v1",
         )
-        self.assertFalse(providers["shopee_open_platform"]["ready"])
+        self.assertEqual(providers["shopee_open_platform"]["ready"], registry.SHOPEE_ENABLED)
         self.assertFalse(providers["third_party_market_api"]["ready"])
-        self.assertIsNone(providers["shopee_open_platform"]["adapter_key"])
+        self.assertEqual(providers["shopee_open_platform"]["adapter_key"],
+                         "shopee_v2" if registry.SHOPEE_ENABLED else None)
 
     def test_registry_rejects_duplicate_and_invalid_provider_definitions(self):
         spec = registry.ProviderSpec(
@@ -104,6 +105,10 @@ class ProviderRegistryTests(unittest.TestCase):
             registry.ProviderRegistryError,
             "provider_adapter_not_implemented",
         ):
+            self.create(provider_key="third_party_market_api")
+        with self.assertRaisesRegex(registry.ProviderRegistryError,
+                                    "shopee_credentials_or_endpoint_invalid" if registry.SHOPEE_ENABLED
+                                    else "provider_adapter_not_implemented"):
             self.create(provider_key="shopee_open_platform")
 
     def test_source_validation_rejects_unknown_fields_and_bad_intervals(self):

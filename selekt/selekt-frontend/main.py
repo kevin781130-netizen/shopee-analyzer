@@ -381,7 +381,10 @@ def _refresh_source(source_id, *, scheduled=False):
                 conn, run_id, status="success", now=datetime.now(timezone.utc),
                 inserted=result["inserted"], unchanged=result["unchanged"],
             )
-        return {"status": "success", "run": run}
+        reply = {"status": "success", "run": run}
+        if "completed_orders_created_7d" in result:
+            reply["completed_orders_created_7d"] = result["completed_orders_created_7d"]
+        return reply
     except Exception as exc:
         conflict = isinstance(exc, SourceRunConflict)
         error_code = "source_run_expired" if conflict else _source_refresh_error_code(exc)

@@ -132,10 +132,10 @@ class SourceManagementAPITests(unittest.TestCase):
             "shopee_open_platform",
             {item["key"] for item in providers.json()["data"]},
         )
-        self.assertFalse(next(
+        self.assertEqual(next(
             item for item in providers.json()["data"]
             if item["key"] == "shopee_open_platform"
-        )["ready"])
+        )["ready"], provider_registry.SHOPEE_ENABLED)
 
         created = self.create_source()
         self.assertEqual(created.status_code, 200)
@@ -160,7 +160,8 @@ class SourceManagementAPITests(unittest.TestCase):
 
     def test_create_rejects_pending_provider_and_unattested_source(self):
         pending = self.create_source(provider_key="shopee_open_platform")
-        self.assertEqual(pending.status_code, 501)
+        self.assertEqual(pending.status_code, 422 if provider_registry.SHOPEE_ENABLED else 501)
+        self.assertEqual(self.create_source(provider_key="third_party_market_api").status_code, 501)
         unattested = self.create_source(attested=False)
         self.assertEqual(unattested.status_code, 422)
 
