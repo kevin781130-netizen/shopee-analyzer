@@ -5,7 +5,9 @@ import os
 from pathlib import Path
 import sqlite3
 import sys
-from threading import Lock
+from threading import Lock, Event, Thread
+from contextlib import asynccontextmanager
+import asyncio
 import re
 from typing import Literal
 
@@ -40,6 +42,7 @@ from intelligence.provider_registry import (
     list_data_sources,
     set_source_enabled,
 )
+from intelligence import source_scheduler
 from intelligence.provider_adapter import refresh_data_source
 from intelligence.source_runs import (
     SourceRunConflict,
@@ -50,7 +53,21 @@ from intelligence.source_runs import (
 )
 import license as _lic
 
-app = FastAPI(title="Shopee Intelligence", version="0.1.0", docs_url="/docs")
+@asynccontextmanager
+async def lifespan(app):
+    stop = Event()
+    worker = Thread(target=source_scheduler.poll,
+                    args=(get_conn, _refresh_source, _lic.is_allowed, stop),
+                    name="source-refresh", daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        await asyncio.to_thread(worker.join, 25)
+
+
+app = FastAPI(lifespan=lifespan, title="Shopee Intelligence", version="0.1.0", docs_url="/docs")
 DB = os.environ.get("SELEKT_DB_PATH", str(Path(__file__).with_name("selekt.db")))
 
 
@@ -99,6 +116,7 @@ def init_db():
         init_ai_settings(conn)
         init_data_source_table(conn)
         init_source_runs_table(conn)
+        source_scheduler.init_schedule(conn)
         init_gpt_analysis_tables(conn)
 
 
@@ -263,6 +281,9 @@ def intelligence_sources(request: Request):
     require_local_operator(request, require_json=False, require_origin=False)
     with get_conn() as conn:
         sources = list_data_sources(conn)
+        due = dict(conn.execute("SELECT source_id,due FROM intelligence_source_schedule"))
+        for source in sources:
+            source["next_run_epoch"] = due.get(source["source_id"])
     return {"data": sources, "total": len(sources)}
 
 
@@ -310,14 +331,39 @@ def intelligence_source_delete(source_id: str, request: Request):
         _source_registry_http_error(exc)
 
 
+@app.patch("/api/v1/intelligence/sources/{source_id}/schedule")
+def intelligence_schedule(source_id: str, request: Request, body: dict):
+    require_local_operator(request)
+    if set(body) != {"enabled"} or type(body["enabled"]) is not bool:
+        raise HTTPException(422, "schedule_boolean_required")
+    try:
+        with get_conn() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            source = get_data_source(conn, source_id)
+            if body["enabled"] and (not source["enabled"] or not source["adapter_ready"]):
+                raise HTTPException(409, "source_not_ready")
+            source_scheduler.configure(conn, source, body["enabled"], datetime.now(timezone.utc))
+        return body
+    except ProviderRegistryError as exc:
+        _source_registry_http_error(exc)
+
+
 @app.post("/api/v1/intelligence/sources/{source_id}/refresh")
 def intelligence_source_refresh(source_id: str, request: Request):
     require_local_operator(request, require_json=False)
+    return _refresh_source(source_id)
+
+
+def _refresh_source(source_id, *, scheduled=False):
     try:
         with get_conn() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             source = get_data_source(conn, source_id)
             if not source["enabled"]:
                 raise HTTPException(409, "data_source_disabled")
+            attempt = source_scheduler.reserve(conn, source, scheduled, datetime.now(timezone.utc))
+            if attempt is None:
+                return
             run_id = start_source_run(
                 conn, source_id, source["provider_key"], now=datetime.now(timezone.utc)
             )
@@ -346,6 +392,8 @@ def intelligence_source_refresh(source_id: str, request: Request):
                    WHERE run_id=? AND status='running'""", (run_id,)
             ).fetchone():
                 raise HTTPException(409, {"code": "source_run_expired", "run_id": run_id}) from exc
+            if scheduled:
+                source_scheduler.retry(conn, source_id, exc, attempt, datetime.now(timezone.utc))
             finish_source_run(
                 conn, run_id, status="failed", now=datetime.now(timezone.utc),
                 error_code=error_code,

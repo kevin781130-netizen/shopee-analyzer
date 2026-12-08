@@ -9,6 +9,8 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
+
 
 from fastapi.testclient import TestClient
 
@@ -279,6 +281,84 @@ class SourceManagementAPITests(unittest.TestCase):
         with self.module.get_conn() as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM intelligence_snapshots").fetchone()[0], 0)
             self.assertEqual(self.module.list_source_runs(conn, sid)[0]["status"], "failed")
+
+    def schedule_fixture(self):
+        sid = self.create_source().json()["source_id"]
+        url = f"/api/v1/intelligence/sources/{sid}/schedule"
+        self.assertIsNone(self.schedule_state(sid))
+        response = self.client.patch(url, headers=self.headers, json={"enabled": True})
+        self.assertEqual(response.status_code, 200, response.text)
+        return sid, url
+
+    def schedule_state(self, sid, *, overdue=False):
+        with self.module.get_conn() as conn:
+            if overdue:
+                conn.execute("UPDATE intelligence_source_schedule SET due=1 WHERE source_id=?", (sid,))
+            return conn.execute("SELECT due,retries FROM intelligence_source_schedule WHERE source_id=?",
+                                (sid,)).fetchone()
+
+    def test_lifespan_starts_worker_and_stops_cleanly(self):
+        sid, _ = self.schedule_fixture()
+        self.schedule_state(sid, overdue=True)
+        called = Event()
+
+        def fetch(*args, **kwargs):
+            called.set()
+            return self.feed()
+
+        with patch("intelligence.provider_adapter.fetch_feed", side_effect=fetch) as transport:
+            with TestClient(self.module.app):
+                self.assertTrue(called.wait(5))
+            transport.assert_called_once()
+        with self.module.get_conn() as conn:
+            self.assertEqual(self.module.list_source_runs(conn, sid)[0]["status"], "success")
+
+    def test_schedule_opt_in_pause_and_disable(self):
+        sid, url = self.schedule_fixture()
+        self.assertGreater(self.schedule_state(sid)[0], datetime.now(timezone.utc).timestamp())
+        self.assertEqual(self.client.patch(url, headers=self.headers, json={"enabled": 1}).status_code, 422)
+        self.assertNotEqual(self.client.patch(url, json={"enabled": False}).status_code, 200)
+        self.client.patch(url, headers=self.headers, json={"enabled": False})
+        self.assertIsNone(self.schedule_state(sid))
+        with patch("intelligence.provider_adapter.fetch_feed", return_value=self.feed()) as fetch:
+            self.module._refresh_source(sid, scheduled=True)
+            fetch.assert_not_called()
+            self.module._refresh_source(sid)
+            fetch.assert_called_once()
+        self.client.patch(url, headers=self.headers, json={"enabled": True})
+        self.client.patch(url.replace("/schedule", "/enabled"), headers=self.headers, json={"enabled": False})
+        self.assertIsNone(self.schedule_state(sid))
+
+    def test_restart_coalesces_overdue_and_honors_license(self):
+        sid, _ = self.schedule_fixture()
+        self.schedule_state(sid, overdue=True)
+        self.module.init_db()
+        with patch("intelligence.provider_adapter.fetch_feed", return_value=self.feed()) as fetch:
+            for allowed in (False, True, True):
+                stop = Event()
+                with patch.object(stop, "wait", side_effect=lambda seconds: stop.set()):
+                    self.module.source_scheduler.poll(self.module.get_conn, self.module._refresh_source,
+                                                      lambda: allowed, stop)
+                self.assertEqual(fetch.call_count, int(allowed))
+        self.assertEqual(self.schedule_state(sid)[1], 0)
+        with self.module.get_conn() as conn:
+            self.assertEqual(self.module.list_source_runs(conn, sid)[0]["status"], "success")
+
+    def test_schedule_retry_after_cap_and_ambiguous_failure(self):
+        sid, _ = self.schedule_fixture()
+        limited = HTTPError("https://example.org", 429, "limited", {"Retry-After": "100"}, None)
+        unavailable = HTTPError("https://example.org", 503, "busy", {}, None)
+        for failure, count, minimum in [(limited, 1, 100), (unavailable, 2, 120),
+                                        (unavailable, 3, 240), (unavailable, 0, 3599),
+                                        (TimeoutError(), 0, 3599), (ValueError(), 0, 3599)]:
+            self.schedule_state(sid, overdue=True)
+            before = int(datetime.now(timezone.utc).timestamp())
+            with patch("intelligence.provider_adapter.fetch_feed", side_effect=failure):
+                with self.assertRaises(self.module.HTTPException):
+                    self.module._refresh_source(sid, scheduled=True)
+            due, retries = self.schedule_state(sid)
+            self.assertEqual(retries, count)
+            self.assertGreaterEqual(due - before, minimum)
 
     def test_manual_refresh_records_success_and_counts(self):
         created = self.create_source()

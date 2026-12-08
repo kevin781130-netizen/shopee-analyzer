@@ -18,7 +18,8 @@
    - Windows PowerShell：`$env:SHOPEE_FEED_ALLOWED_HOSTS="api.provider.example"; .\\Start.bat`
    - macOS：`export SHOPEE_FEED_ALLOWED_HOSTS=api.provider.example && ./Start.command`
    - 只填精確 DNS 主機名，可用逗號分隔多個主機；不可填 URL、路徑、連接埠、IP 或萬用字元。此白名單會在連線前檢查，Feed 端點必須是 HTTPS。
-   - 更新間隔目前只保存設定，尚未啟用自動排程；刷新必須由操作員手動觸發。
+   - 新增及既有來源預設手動。確認費用與授權後按「啟用排程」，首次執行在一個更新間隔後。服務運行時每 15 秒掃描，依序處理；關閉期間不採集，重啟後每個過期來源只補一次。手動刷新會重新計算下次時間。暫停不取消在途請求，停用來源會清除排程，重新啟用需再次設定。
+   - 排程遇 HTTP 429、503 最多加試三次，約 1、2、4 分鐘，遵守有效 Retry-After。逾時、授權或契約錯誤不加試。執行紀錄可在「紀錄」查閱。
 
 ## JSON 匯入格式
 商品觀測：陣列，每筆包含 product_id（穩定店鋪+商品+規格識別）、name、price（十進位字串 TWD）、source_url（HTTPS）、evidence_id、observed_at（ISO 8601 含時區）、sales_period（30d / lifetime / unknown）、sales（非負整數；unknown 填 null）。禁止用累計銷量代替月銷量。觀測需在 24 小時內。
@@ -29,7 +30,7 @@ sale_price, purchase_price_cny, fx_twd_per_cny, inbound_shipping, outbound_shipp
 匯入者必須實際審查證據與資料權限；不提供假資料、已驗證行情或自動採購保證。目前無已核實的即時蝦皮來源，不能當成全站即時選品系統。
 
 ## 授權資料來源介面
-支援從本機 UI 管理經授權、符合 normalized JSON v1 契約的 HTTPS Feed，並由操作員手動刷新；不自動呼叫未公開的蝦皮 API。需先取得資料供應商或官方資料的市場研究使用權限，並確認來源回傳欄位符合契約。端點 DNS 主機須加入 SHOPEE_FEED_ALLOWED_HOSTS 白名單。設定方式及欄位規格見 [Knife 09](docs/INTELLIGENCE_KNIFE09.md)。尚未取得真實端點、帳號或資料，不能宣稱已接通蝦皮；更新間隔也尚未啟用排程。
+支援從本機 UI 管理經授權、符合 normalized JSON v1 契約的 HTTPS Feed，可手動刷新或逐一啟用排程；不自動呼叫未公開的蝦皮 API。需先取得資料供應商或官方資料的市場研究使用權限，並確認來源回傳欄位符合契約。端點 DNS 主機須加入 SHOPEE_FEED_ALLOWED_HOSTS 白名單。設定方式及欄位規格見 [Knife 09](docs/INTELLIGENCE_KNIFE09.md)。尚未取得真實端點、帳號或資料，不能宣稱已接通蝦皮。
 
 ## 驗證
 python -m pip install -r selekt/selekt-frontend/requirements.txt -r requirements-uat.txt
